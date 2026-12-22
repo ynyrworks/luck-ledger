@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-icons-import"
+description = "Enables the icons_import command without any pre-configured scope."
+commands.allow = ["icons_import"]
+
+[[permission]]
+identifier = "deny-icons-import"
+description = "Denies the icons_import command without any pre-configured scope."
+commands.deny = ["icons_import"]

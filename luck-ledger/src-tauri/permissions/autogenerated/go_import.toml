@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-go-import"
+description = "Enables the go_import command without any pre-configured scope."
+commands.allow = ["go_import"]
+
+[[permission]]
+identifier = "deny-go-import"
+description = "Denies the go_import command without any pre-configured scope."
+commands.deny = ["go_import"]

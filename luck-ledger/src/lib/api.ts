@@ -1,0 +1,69 @@
+// 所有後端呼叫都走這裡（Tauri command）。pending 計數供測試截圖判斷「畫面已載入」。
+import { invoke } from "@tauri-apps/api/core";
+import type {
+  AccountStats, AppInfo, Account, AutoItem, Candidate, GameOverview, IconInfo, IconSource, IconStatus, ImportResult, JobState, Preview, RecordRow, Settings, Shot, UpdateAvailable, UpdateStatus,
+} from "./types";
+
+let pending = 0;
+export const pendingCount = () => pending;
+
+async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
+  pending++;
+  try {
+    return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw new Error(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+  } finally {
+    pending--;
+  }
+}
+
+export const api = {
+  appInfo: () => call<AppInfo>("app_info"),
+  appReady: () => call<void>("app_ready"),
+  setSettings: (settings: Settings) => call<Settings>("set_settings", { settings }),
+  overview: () => call<GameOverview[]>("overview"),
+  accounts: () => call<Account[]>("accounts"),
+  accountStats: (id: number) => call<AccountStats>("account_stats", { id }),
+  records: (id: number, kind = "") => call<RecordRow[]>("records", { id, kind }),
+  setNickname: (id: number, nickname: string) => call("set_nickname", { id, nickname }),
+  deleteAccount: (id: number) => call("delete_account", { id }),
+  forgetToken: (id: number) => call("forget_token", { id }),
+  jobsList: () => call<JobState[]>("jobs_list"),
+  jobCancel: (id: number) => call<boolean>("job_cancel", { id }),
+  jobDismiss: (id: number) => call<void>("job_dismiss", { id }),
+  endfieldLogin: (provider: string, token: string) => call<number>("endfield_login", { provider, token }),
+  endfieldManual: (provider: string, serverId: string, u8Token: string) => call<number>("endfield_manual", { provider, serverId, u8Token }),
+  startSync: (id: number, u8Token = "", dataFolder = "") => call<number>("start_sync", { id, u8Token, dataFolder }),
+  autoSyncPlan: () => call<AutoItem[]>("auto_sync_plan"),
+  updateStatus: () => call<UpdateStatus>("update_status"),
+  updateCheck: (manual: boolean) => call<UpdateAvailable | null>("update_check", { manual }),
+  updateInstall: () => call<void>("update_install"),
+  updateSkip: (version: string) => call<void>("update_skip", { version }),
+  silverDirect: (input: string, pool: string) => call<number>("silver_direct", { input, pool }),
+  silverOneclick: (pool: string) => call<number>("silver_oneclick", { pool }),
+  pickFile: (kind: string) => call<string | null>("pick_file", { kind }),
+  readTextFile: (path: string) => call<string>("read_text_file", { path }),
+  importFile: (kind: "uigf" | "hoyo", path: string | null) => call<number>("import_file", { kind, path }),
+  defaultHoyoPath: () => call<string | null>("default_hoyo_path"),
+  importSilver: (uid: string, pool: string, text: string, pages: unknown[] | null) => call<ImportResult>("import_silver", { uid, pool, text, pages }),
+  importTauriLegacy: (id: number, path: string) => call<{ added: number }>("import_tauri_legacy", { id, path }),
+  goCandidates: () => call<Candidate[]>("go_candidates"),
+  goPreview: (path: string) => call<{ candidate: Candidate; preview: Preview }>("go_preview", { path }),
+  goImport: (path: string, copyIcons: boolean) => call<number>("go_import", { path, copyIcons }),
+  exportCsv: (id: number) => call<{ path: string; count: number } | null>("export_csv", { id }),
+  iconsStatus: (game: string) => call<IconStatus>("icons_status", { game }),
+  iconsDownload: (games: string[]) => call<number>("icons_download", { games }),
+  iconsSources: () => call<IconSource[]>("icons_sources"),
+  iconsAuto: () => call<{ started: boolean; reason?: string; retryIn?: number | null }>("icons_auto"),
+  iconsInfo: () => call<IconInfo>("icons_info"),
+  iconsClear: () => call<{ removed: number }>("icons_clear"),
+  iconsImport: (path: string) => call<{ copied: number; games: Record<string, number>; total: number }>("icons_import", { path }),
+  openExternal: (url: string) => call<void>("open_external", { url }),
+  openDataDir: () => call<void>("open_data_dir"),
+  testShots: () => call<Shot[]>("test_shots"),
+  testSetSize: (width: number, height: number) => call<void>("test_set_size", { width, height }),
+  testCapture: (file: string) => call<void>("test_capture", { file }),
+  testCdp: (method: string, params: Record<string, unknown>) => call<string>("test_cdp", { method, params }),
+  testExit: () => call<void>("test_exit"),
+};

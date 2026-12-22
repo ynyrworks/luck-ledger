@@ -1,0 +1,28 @@
+# 含 token 的攔截紀錄，絕不進版控
+capture/
+
+# 使用者資料與資料庫
+*.db
+*.db-shm
+*.db-wal
+*.bak
+data/
+exports/
+logs/
+
+# 建置產物
+*.exe
+target/
+dist/
+node_modules/
+__pycache__/
+*.pyc
+*.tsbuildinfo
+
+# 本機設定
+.claude/settings.local.json
+.env
+.env.*
+
+# 下載的遊戲圖片快取（版權屬各遊戲公司，只留本機）
+cache/

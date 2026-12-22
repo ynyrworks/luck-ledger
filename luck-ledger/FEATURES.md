@@ -1,0 +1,108 @@
+# 功能對照表（Go 版 → 歐非手帳）
+
+行為基準是 `endfield-gacha-go`。標記：✅ 已做並有測試或截圖驗證；🟡 已做，但只用假資料或模擬伺服器驗證，沒有對真實服務跑過；➕ Go 版沒有、桌面版新增；⬜ 沒做。
+
+## 遊戲與資料
+
+| 項目 | Go 版 | 歐非手帳 | 驗證 |
+|---|---|---|---|
+| 四款遊戲（終末地、絕區零、星穹鐵道、白銀之城）登錄表 | ✓ | ✅ | `games::registry_matches_go` |
+| 多帳號、暱稱、刪除帳號（連同紀錄） | ✓ | ✅ | 帳號表截圖 |
+| UID 遮罩／顯示完整 ID 切換 | ✓ | ✅ | 截圖 |
+| 統計：各卡池總抽數、保底計數（共享保底、免費抽不計、贈禮不計） | ✓ | ✅ | `stats::pity_free_and_gift`；與 Go 版同一份假資料比對 0 差異 |
+| 出金紀錄、出金抽數長條、抽數分布 | ✓ | ✅ | 同上 |
+| 歪／不歪（UP 判定：終末地卡池表、HoYo UP 名單） | ✓ | ✅ | `up::*`、`rating::hoyo_win_states`；比對 0 差異 |
+| 運氣評價：你／玩家平均／理論值，附來源註記 | ✓ | ✅ | `rating::*`；比對 0 差異 |
+| 趨勢（日／月） | ✓ | ✅ | `trend::days_and_months`；比對 0 差異 |
+| 紀錄列表：篩卡池、星級（可一鍵只看最高稀有度）、日期範圍、搜尋；全部依時間新到舊 | ✓（無日期範圍） | ✅➕ | `records.test.ts`；截圖；虛擬捲動，七千筆也順 |
+| 匯出 CSV（BOM、Go 版欄位、防公式注入） | ✓ | ✅ | `imports::export_has_bom_and_guards_formulas` |
+| 動畫開關 | ✓ | ✅ | 設定頁；`data-motion=off` 與系統「減少動態效果」都會停用所有動畫（`motion.test.ts`、連續影格截圖） |
+
+## 取得紀錄
+
+| 項目 | Go 版 | 歐非手帳 | 驗證 |
+|---|---|---|---|
+| 終末地：帳號 token → OAuth → u8 token 登入同步（角色池＋武器池、增量） | ✓ | 🟡 | `endfield::full_sync_against_mock`（模擬伺服器） |
+| 終末地：手貼 u8 token 同步 | ✓ | 🟡 | 同上 |
+| 憑證以 DPAPI 加密保存、可「忘記 token」 | ✓ | ✅ | `dpapi::roundtrip`、`db::endfield_upsert_keeps_token` |
+| 絕區零／星穹鐵道：讀遊戲 webCaches 磁碟快取找網址 → getGachaLog 增量同步 | ✓ | 🟡 | `diskcache::*`、`hoyo::*`（合成快取＋模擬 API；uid 不符不寫入） |
+| UIGF 匯入 | ✓ | ✅ | `imports::uigf_parse_and_import` |
+| HoYo.Gacha 資料庫匯入（唯讀複本） | ✓ | ✅ | `imports::hoyo_db_copy_is_readonly` |
+| 白銀之城：手填、社群備份 CSV／JSON、官方逐頁 JSON 匯入 | ✓ | ✅ | `silver::csv_and_backup`、`silver::strict_pages` |
+| 白銀之城直讀：循序限速（頁 0.6 秒、池 1.5 秒）、HTTP 429 指數退避、Retry-After | ✓ | 🟡 | `silver::direct_read_with_429_and_paging`、`silver::backoff`（模擬伺服器） |
+| 白銀之城一鍵讀取 | 旁邊另放 silver-oneclick.exe | 🟡 併入主程式 | 編譯通過；依規定**沒有**對真實遊戲與官方端點執行 |
+| 匯入舊 Tauri 版資料庫 | ✓ | ✅ | `migrate::tauri_legacy_is_redirected` |
+| 長工作進度、取消 | 部分 | ✅➕ | `jobs::runs_reports_and_cancels`；右下角工作面板 |
+
+## 資料遷移（新）
+
+| 項目 | 狀態 | 驗證 |
+|---|---|---|
+| 首次啟動歡迎頁，可匯入既有 Go 版資料庫 | ✅➕ | 截圖 |
+| 自動偵測程式旁的 `data\`（0.2.2 起不再寫死任何人的本機路徑，其他位置用「選擇檔案」） | ✅➕ | 測試模式（`--data-dir`）下不偵測真實路徑，改用 `--go-db` |
+| 唯讀：複製 db＋`-wal` 到暫存再讀（`-shm` 由 SQLite 重建），來源不動，暫存用完刪除 | ✅➕ | `migrate::go_v2_from_wal_is_read_only_and_dedups`（檢查來源主檔與 -wal 雜湊不變） |
+| 遷移前（`pulls` 表）與遷移後（`records` 表）兩種結構 | ✅➕ | `migrate::go_v1_and_cancel`、`go_v2_*` |
+| 重複匯入去重 | ✅➕ | 同上 |
+| 一併複製圖片快取 | ✅➕ | 選項 |
+| 使用者資料放 `%LOCALAPPDATA%\LuckLedger` | ✅➕ | — |
+
+## 桌面體驗（新）
+
+| 項目 | 狀態 | 說明 |
+|---|---|---|
+| 不開瀏覽器、不開本機 HTTP 伺服器 | ✅ | 只有 Tauri command |
+| 記住視窗大小、位置、最大化；螢幕不見時拉回可見範圍 | ✅ | `shell::clamp` |
+| 單一執行個體（第二次開會叫出原視窗） | ✅ | tauri-plugin-single-instance |
+| 無主控台視窗 | ✅ | release 用 windows 子系統 |
+| 不閃白 | ✅ | 視窗先隱藏、深色底，前端就緒才顯示（3 秒保底） |
+| 載入／空白／錯誤／離線／部分失敗／取消狀態 | ✅ | 骨架、空白引導、錯誤卡都附「下一步」（`advice.ts`、`advice.test.ts`）；同一個結果只說一次：短暫提示＋就地說明 |
+| 鍵盤操作 | ✅ | Alt+0～4 換頁、Ctrl+1～3 換分頁、← → 切換分頁與卡池、F5 更新（總覽是全部更新）、Ctrl+F 搜尋紀錄、Ctrl+E 匯出、Ctrl+, 設定、Esc 關對話框；所有元件可用 Tab 到達並有一致的焦點外框（以真實鍵盤事件截圖驗證）；擋掉重新整理、列印 |
+| 高 DPI | ✅ | 截圖在 150% 縮放下拍攝 |
+| 繁中 | ✅ | — |
+| 首頁跨遊戲總覽 | ✅ | 第二階段重做：最近出金、各卡池離保底多遠、運氣、多久沒更新、全部更新 |
+| 窄視窗側欄收合（< 1180px） | ✅ | 最小視窗 960×620 |
+| 測試參數：`--data-dir`、`--offscreen`、`--no-focus`、`--size`、`--shots`、`--perf-log`、`--go-db`、`--icons-from`、`--simulate`、`--system-theme` | ✅ | 視窗在螢幕外、不搶焦點地啟動並截圖；`--simulate` 讓所有連線工作改跑假流程（只在 `--data-dir` 下有效） |
+
+## 安全
+
+| 項目 | 狀態 |
+|---|---|
+| CSP、`freezePrototype` | ✅ |
+| 權限最小化：只開 42 個自家 command 與事件監聽，沒有檔案系統、shell、http 外掛權限（第二階段新增 `icons_sources`、`icons_import`、`icons_auto`、`icons_info`、`icons_clear`、測試用的 `test_cdp`，共 42 個） | ✅ |
+| 前端只能讀取經系統對話框選過或程式偵測到的路徑 | ✅ |
+| 對外連線白名單（官方端點、記錄過的圖片來源），不跟隨轉址、不走代理（白銀直讀） | ✅ `icons::only_allowed_hosts`、`hoyo::url_whitelist` |
+| UID、token、入口字串不進 log 與錯誤訊息 | ✅ `http::redaction`、`endfield::expired_token_is_masked`、`silver::direct_expired_reports_without_secret` |
+| 入口字串只在記憶體、用完清零 | ✅（`Access` 在 Drop 時歸零） |
+| 無遙測、無自動更新 | ✅ |
+
+## 第二階段：使用體驗（新）
+
+| 項目 | 狀態 | 說明 |
+|---|---|---|
+| 首次啟動直接進總覽：找到舊版紀錄就列出筆數，一鍵搬入（連同舊版旁邊的圖片） | ✅ | 沒有另外的引導頁 |
+| 角色與武器圖片預設自動下載：有紀錄的遊戲在背景抓整份公開圖鑑（紀錄多的先抓），抓到一張換一張，不擋操作 | ✅ | `icons::auto_first_launch_then_quiet`；真實網路在隔離資料夾跑過（四款 581 張約 70 秒） |
+| 自動補抓：新遊戲有紀錄、或紀錄出現本機圖鑑沒有的角色／武器時立刻檢查；圖鑑更新檢查每天最多一次 | ✅ | `icons::auto_new_character_refetches_whole_catalog_without_leaking`、`icons::due_rules`；真實網路驗證過補抓 |
+| 離線或失敗：顯示名稱與替代圖，不跳錯誤；5 分鐘、30 分鐘、2 小時後重試，之後一天一次 | ✅ | `icons::auto_offline_backs_off_and_recovers`、`icons::auto_partial_failure_retries_only_missing` |
+| 隱私：只抓整份圖鑑裡本機缺的全部項目，不會只抓擁有的角色；請求不帶 UID、token 或紀錄 | ✅ | 同上測試比對「擁有的角色不同，送出的請求完全相同」 |
+| 本機有舊版留下的圖片快取時先搬（不連線），再檢查圖鑑 | ✅ | `icons::auto_imports_old_cache_first_and_usage_clear` |
+| 設定頁：「自動下載圖片」開關（預設開）、立即更新、從資料夾匯入、清除快取、占用空間、各款狀態與下次重試時間 | ✅ | `icons::auto_switched_off_does_nothing`；關閉時不連線也不建立任何檔案 |
+| 紀錄沒有名稱時用圖鑑名稱顯示 | ✅ | 只影響顯示，不影響統計 |
+| 總覽：最近出金（跨遊戲）、各卡池保底條（含軟保底刻度）、運氣、多久沒更新、全部更新 | ✅ | 1366×800 一個畫面看完四款 |
+| 全部更新：一款接一款更新終末地、絕區零、星穹鐵道；逐款顯示結果與下一步 | 🟡 | 用模擬模式驗證流程；白銀之城不在此列，只能自己到該頁按 |
+| 統計頁：結論（運氣、最近出金、比例）→ 一次看一個卡池 → 趨勢；對照表與來源收合 | ✅ | 計算與來源文字未改，Go 比對 0 差異 |
+| 綜合評價：總覽與統計頁共用同一套挑選規則（優先主要限定角色池，樣本不足才依顯示順序改用其他池），兩處都標出卡池 | ✅ | `headline::*`、`commands::overview_and_stats_page_show_the_same_rating`；這一項刻意與 Go 版不同（Go 版取樣本數最多的池），比對時另外列出，各池本身的數字仍 0 差異 |
+| 白銀之城稀有度圓環：3★ 是 0 而有「3★ 或 4★」時不顯示「3★ 0」 | ✅ | `rarity.test.ts` |
+| 圖表：參考線文字移到圖右側（不再壓到長條）；長條、圓環、分布、趨勢有進場動畫 | ✅ | 連續影格截圖 |
+| 出金動畫：更新後多了最高稀有度時亮出（最多 3 個），可點掉、會自己收起 | ✅ | 連續影格截圖；動畫關閉時只安靜出現 |
+| 更新與匯入頁：最常用的動作放最上面，其餘收在「其他方式」 | ✅ | 四款遊戲同一個版型 |
+| 佈景：跟隨系統／淺色／深色，標題列一起換 | ✅ | `theme.test.ts` 檢查兩套佈景的對比（文字 ≥ 4.5:1、圖形 ≥ 3:1） |
+| 各遊戲氛圍：主色＋純 CSS 底紋（斜紋、網點、星點、弧線） | ✅ | 不使用任何遊戲圖像或標誌 |
+
+## 沒做到／待下一階段
+
+| 項目 | 說明 |
+|---|---|
+| 真實服務驗證 | 終末地同步、HoYo 同步、白銀直讀與一鍵讀取依規定只用模擬伺服器或模擬模式測過，第一次真實使用時要留意 |
+| 安裝檔簽章 | 沒有程式碼簽章，SmartScreen 會提示 |
+| macOS／Linux | 只做 Windows |
+| 自動更新 | 依規定不做 |

@@ -1,0 +1,40 @@
+# 白銀之城「一鍵本機取得入口字串」模組。
+# 只在本機重現取得入口字串的步驟，產物（完整分池字串）只走 stdout 單行、立即清零，
+# 不寫檔、不寫 log、不送任何第三方；僅認證階段打官方端點。
+#
+# 握手協定依 Silver Palace Tools 公開腳本 import-tracker.beta1.ps1（AGPL-3.0-only，
+# https://silverpalacetools.com）以 Rust 重新撰寫，屬其修改版，以 AGPL-3.0-only 釋出；
+# 著作權聲明與出處見 src/lib.rs 開頭。
+[package]
+name = "silver-oneclick"
+version = "0.2.0"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-only"
+
+[lib]
+name = "silver_oneclick"
+path = "src/lib.rs"
+
+[[bin]]
+name = "silver-oneclick"
+path = "src/main.rs"
+
+[dependencies]
+# 純 Rust 密碼學（無 C 相依）。網路走系統 WinHTTP（schannel TLS），不引入 ring。
+p256 = { version = "0.13", features = ["ecdh"] }
+sha2 = "0.10"
+md-5 = "0.10"
+aes = "0.8"
+cbc = { version = "0.1", features = ["alloc"] }
+aes-gcm = "0.10"
+base64 = "0.22"
+serde_json = "1"
+rand_core = { version = "0.6", features = ["getrandom"] }
+
+[profile.release]
+opt-level = "z"
+lto = true
+strip = true
+codegen-units = 1
+panic = "abort"

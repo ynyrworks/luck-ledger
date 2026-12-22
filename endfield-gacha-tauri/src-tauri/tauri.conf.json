@@ -1,0 +1,32 @@
+{
+  "productName": "終末地抽卡統計",
+  "version": "0.1.0",
+  "identifier": "com.endfield.gacha",
+  "build": {
+    "frontendDist": "../dist",
+    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "pnpm dev",
+    "beforeBuildCommand": "pnpm build"
+  },
+  "app": {
+    "windows": [
+      {
+        "title": "終末地抽卡統計",
+        "width": 1024,
+        "height": 700,
+        "minWidth": 800,
+        "minHeight": 560,
+        "resizable": true,
+        "fullscreen": false
+      }
+    ],
+    "security": {
+      "csp": null
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis", "app"],
+    "icon": ["icons/icon.ico"]
+  }
+}

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-endfield-login"
+description = "Enables the endfield_login command without any pre-configured scope."
+commands.allow = ["endfield_login"]
+
+[[permission]]
+identifier = "deny-endfield-login"
+description = "Denies the endfield_login command without any pre-configured scope."
+commands.deny = ["endfield_login"]

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-silver-oneclick"
+description = "Enables the silver_oneclick command without any pre-configured scope."
+commands.allow = ["silver_oneclick"]
+
+[[permission]]
+identifier = "deny-silver-oneclick"
+description = "Denies the silver_oneclick command without any pre-configured scope."
+commands.deny = ["silver_oneclick"]

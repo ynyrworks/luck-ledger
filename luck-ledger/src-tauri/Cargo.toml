@@ -1,0 +1,72 @@
+[package]
+name = "luck-ledger"
+version = "0.2.2"
+description = "歐非手帳 LuckLedger：本機抽卡紀錄與運氣統計"
+edition = "2021"
+publish = false
+license = "AGPL-3.0-only"
+
+[lib]
+name = "luck_ledger_lib"
+crate-type = ["rlib"]
+
+[[bin]]
+name = "LuckLedger"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-dialog = "2"
+tauri-plugin-opener = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+rusqlite = { version = "0.32", features = ["bundled"] }
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "native-tls"] }
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+libm = "0.2"
+regex = "1"
+url = "2"
+percent-encoding = "2"
+base64 = "0.22"
+rand = "0.8"
+csv = "1"
+# 程式更新檔的簽章驗證（與 tauri signer 產生的 minisign 簽章相容）
+minisign-verify = "0.2"
+# 白銀之城一鍵本機取得（同 repo 的 Rust 模組，直接編進主程式）
+silver-oneclick = { path = "../../tools/silver-oneclick" }
+
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows = { version = "0.62", features = [
+  "Win32_Foundation",
+  "Win32_Security_Cryptography",
+  "Win32_System_Memory",
+  "Win32_UI_WindowsAndMessaging",
+  "Win32_System_Com",
+  "Win32_System_Com_StructuredStorage",
+  "Win32_UI_Shell",
+  "Win32_Graphics_Gdi",
+  "Win32_System_Threading",
+] }
+windows-core = "0.62"
+
+[dev-dependencies]
+tempfile = "3"
+
+[profile.release]
+opt-level = "s"
+lto = true
+strip = true
+codegen-units = 1
+
+# 建置腳本照 dev 的方式編（只影響建置期間，不影響產出的程式）。
+# 本機防毒會擋 release 設定下編出的 rfd 建置腳本（存取被拒 os error 5）。
+[profile.release.build-override]
+opt-level = 0
+codegen-units = 256
+debug = false
+strip = false

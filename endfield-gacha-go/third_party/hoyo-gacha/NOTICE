@@ -1,0 +1,23 @@
+第三方程式碼聲明
+================
+
+本目錄隨附的授權文字（LICENSE-MIT、LICENSE-APACHE）屬於下列專案：
+
+  HoYo.Gacha
+  https://github.com/lgou2w/HoYo.Gacha
+  採用提交：f4ba50817a098eec6295a0ed2c4006f9e4b6017f
+  授權：MIT 或 Apache-2.0（雙授權，擇一）
+
+以下 Go 檔案的邏輯移植（改寫）自該專案的 Rust 原始碼：
+
+  endfield-gacha-go/diskcache.go
+    <- crates/diskcache/src/{addr,block_file,entry_store,index_file,key_collector}.rs
+       （Chromium blockfile 磁碟快取讀取）
+  endfield-gacha-go/hoyo_sync.go
+    <- crates/url_finder/src/{dirty,parse,lib}.rs
+       crates/url_scraper/src/{requester,scraper,types}.rs
+       tauri/src/business/{gacha_url,gacha_fetcher,data_folder}.rs
+       （抽卡網址尋找與驗證、分頁抓取、遊戲資料夾定位）
+
+移植檔案開頭皆有來源註明。與原版的差異包括：增加邊界與循環檢查、只做增量寫入
+（不採用原版的全量清除重疊區間）、請求一律走本專案的 httpx.go（無代理、機敏字串遮蔽）。

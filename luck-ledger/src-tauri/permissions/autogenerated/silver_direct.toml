@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-silver-direct"
+description = "Enables the silver_direct command without any pre-configured scope."
+commands.allow = ["silver_direct"]
+
+[[permission]]
+identifier = "deny-silver-direct"
+description = "Denies the silver_direct command without any pre-configured scope."
+commands.deny = ["silver_direct"]

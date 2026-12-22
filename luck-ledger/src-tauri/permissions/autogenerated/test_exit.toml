@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-test-exit"
+description = "Enables the test_exit command without any pre-configured scope."
+commands.allow = ["test_exit"]
+
+[[permission]]
+identifier = "deny-test-exit"
+description = "Denies the test_exit command without any pre-configured scope."
+commands.deny = ["test_exit"]

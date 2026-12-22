@@ -1,0 +1,1166 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>抽卡統計</title>
+<style>
+/* 深色主題（固定），各星級色同時用於圖表 */
+:root {
+  color-scheme: dark;
+  --bg: #121418; --panel: #1b1e24; --panel2: #22262d; --text: #e8eaee; --muted: #9aa1ab; --line: #2f343c;
+  --accent: #f2c230; --accent-ink: #15171a; --danger: #ef6b6b; --ok: #46c38f;
+  --r6: #ffb347; --r5: #c79bf2; --r4: #6eaaf0; --r0: #7d8590;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.6 "Microsoft JhengHei", "PingFang TC", system-ui, sans-serif; }
+.app { display: grid; grid-template-columns: 168px minmax(0, 1fr); min-height: 100vh; }
+.content { min-width: 0; }
+aside { background: var(--panel); border-right: 1px solid var(--line); padding: 14px 10px; }
+aside h1 { font-size: 17px; margin: 0 0 12px 6px; letter-spacing: .5px; }
+aside h1 span { color: var(--accent); }
+.games { display: flex; flex-direction: column; gap: 4px; }
+.games button { background: none; border: 0; color: var(--muted); padding: 8px 12px; border-radius: 6px; cursor: pointer;
+  font: inherit; text-align: left; }
+.games button.on { background: var(--bg); color: var(--text); font-weight: 600; box-shadow: inset 3px 0 0 var(--accent); }
+header { display: flex; align-items: center; gap: 16px; padding: 10px 20px; background: var(--panel);
+  border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+nav { display: flex; gap: 4px; }
+nav button { background: none; border: 0; color: var(--muted); padding: 6px 12px; border-radius: 6px; cursor: pointer; font: inherit; }
+nav button.on { background: var(--bg); color: var(--text); font-weight: 600; }
+.acc-pick { margin-left: auto; display: flex; gap: 8px; align-items: center; min-width: 0; }
+.acc-pick select { min-width: 0; max-width: 100%; }
+main { max-width: 1100px; margin: 0 auto; padding: 20px 16px 60px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; margin-bottom: 16px;
+  overflow-wrap: anywhere; min-width: 0; }
+.card h2 { font-size: 15px; margin: 0 0 10px; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+button.btn, select, input, textarea { font: inherit; color: var(--text); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; }
+button.btn { cursor: pointer; background: var(--panel); }
+button.btn.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button.btn.danger { color: var(--danger); }
+button.btn:disabled { opacity: .5; cursor: default; }
+textarea { width: 100%; min-height: 70px; font-family: Consolas, monospace; font-size: 12px; }
+.row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 8px 0; }
+.row input.grow { flex: 1 1 200px; min-width: 0; }
+ol.steps { margin: 6px 0 10px; padding-left: 20px; }
+ol.steps li { margin: 4px 0; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+th { color: var(--muted); font-weight: 500; font-size: 12px; }
+.t3 { color: var(--r6); font-weight: 700; } .t2 { color: var(--r5); font-weight: 600; } .t1 { color: var(--r4); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr)); gap: 16px; }
+.kv { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin: 8px 0 12px; }
+.kv div { background: var(--bg); border-radius: 6px; padding: 6px 8px; min-width: 0; }
+.kv b { display: block; font-size: 18px; }
+.kv span { font-size: 11px; color: var(--muted); }
+.bar { height: 8px; border-radius: 4px; background: var(--bg); overflow: hidden; margin: 4px 0 10px; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip { border: 1px solid var(--line); border-radius: 999px; padding: 2px 10px; font-size: 12px; }
+.chip.free { border-style: dashed; }
+.chip em { font-style: normal; color: var(--muted); margin-left: 4px; }
+.chip .tag { margin-left: 4px; font-size: 11px; font-weight: 700; }
+.tag.up { color: var(--ok); } .tag.lose { color: var(--danger); }
+.ver { flex-basis: 100%; font-size: 11px; color: var(--muted); border-bottom: 1px dashed var(--line); margin-top: 4px; }
+.status { padding: 10px 12px; border-radius: 8px; background: var(--bg); margin-top: 10px; }
+.status.err { color: var(--danger); }
+.status.ok { color: var(--ok); }
+.warn { border-left: 3px solid var(--danger); padding: 8px 12px; background: var(--bg); border-radius: 0 6px 6px 0; font-size: 13px; }
+.scroll { overflow-x: auto; max-width: 100%; }
+.hidden { display: none !important; }
+code { background: var(--bg); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+@media (max-width: 700px) {
+  .app { grid-template-columns: minmax(0, 1fr); }
+  aside { border-right: 0; border-bottom: 1px solid var(--line); padding: 8px 10px; display: flex; align-items: center; gap: 8px; overflow-x: auto; }
+  aside h1 { margin: 0; white-space: nowrap; font-size: 15px; }
+  .games { flex-direction: row; }
+  .games button { white-space: nowrap; padding: 6px 10px; box-shadow: none !important; }
+  .games button.on { background: var(--accent); color: var(--accent-ink); }
+  header { padding: 8px 12px; gap: 8px; }
+  nav { flex-wrap: wrap; }
+  .acc-pick { margin-left: 0; width: 100%; }
+  .acc-pick select { flex: 1; }
+  main { padding: 12px 10px 40px; }
+  .grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 420px) { .kv { grid-template-columns: repeat(2, 1fr); } }
+
+/* ── 頭像 ── */
+.ava { --rc: var(--r4); position: relative; display: inline-grid; place-items: center; width: 40px; height: 40px; flex: none;
+  border-radius: 50%; overflow: hidden; background: radial-gradient(circle at 30% 25%, color-mix(in srgb, var(--rc) 55%, #fff 0%), var(--panel2) 75%);
+  box-shadow: 0 0 0 2px var(--rc); color: #fff; font-weight: 700; font-size: 15px; vertical-align: middle; }
+.ava img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.ava.sm { width: 26px; height: 26px; font-size: 11px; box-shadow: 0 0 0 1.5px var(--rc); }
+.ava.lg { width: 64px; height: 64px; font-size: 22px; box-shadow: 0 0 0 3px var(--rc); }
+.ava.t3 { --rc: var(--r6); } .ava.t2 { --rc: var(--r5); } .ava.t1 { --rc: var(--r4); }
+.ava.t3.glow::after { content: ""; position: absolute; inset: -40%; background: conic-gradient(from 0deg, transparent 0 70%, rgba(255,226,140,.75) 80%, transparent 90%);
+  animation: spin 3.2s linear infinite; mix-blend-mode: screen; pointer-events: none; }
+@keyframes spin { to { transform: rotate(1turn); } }
+
+/* ── 出金清單 ── */
+.golds { display: flex; flex-wrap: wrap; gap: 8px; }
+.gold { display: flex; align-items: center; gap: 6px; padding: 4px 10px 4px 4px; border-radius: 999px; background: var(--panel2);
+  border: 1px solid color-mix(in srgb, var(--r6) 45%, transparent); animation: pop .45s cubic-bezier(.2,1.4,.4,1) both;
+  transition: transform .15s, box-shadow .15s; }
+.gold:hover { transform: translateY(-2px); box-shadow: 0 4px 16px color-mix(in srgb, var(--r6) 35%, transparent); }
+.gold.free { border-style: dashed; }
+.gold .nm { color: var(--r6); font-weight: 700; font-size: 13px; }
+.gold .pt { font-size: 11px; color: var(--muted); }
+.gold .pt b { font-size: 13px; }
+.gold .pt b.hi { color: var(--danger); } .gold .pt b.lo { color: var(--ok); }
+@keyframes pop { from { opacity: 0; transform: scale(.6); } }
+
+/* ── 評價 ── */
+.hero { display: grid; grid-template-columns: auto minmax(0,1fr); gap: 16px; align-items: center; }
+.hero .faces { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+.grade { display: inline-flex; align-items: center; gap: 6px; padding: 3px 12px; border-radius: 999px; font-weight: 800; letter-spacing: 1px;
+  background: var(--panel2); border: 1px solid var(--line); white-space: nowrap; }
+.grade.g7 { color: #2a1b00; background: linear-gradient(110deg, #ffd76a 20%, #fff3c4 40%, #ffb347 60%); background-size: 220% 100%;
+  border-color: #ffd76a; animation: shine 2.4s linear infinite; box-shadow: 0 0 14px rgba(255,200,80,.45); }
+.grade.g6 { color: #ffd76a; border-color: #b28a2a; } .grade.g5 { color: #e8d48f; }
+.grade.g4 { color: var(--text); } .grade.g3 { color: #a9b8d4; } .grade.g2 { color: #8fa3c7; } .grade.g1 { color: #7f8aa0; border-color: #4a5160; }
+.grade.na { color: var(--muted); font-weight: 600; letter-spacing: 0; }
+@keyframes shine { to { background-position: -220% 0; } }
+.theory { font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--line); color: var(--muted); margin-left: 6px; }
+.rate { background: var(--panel2); border-radius: 8px; padding: 10px 12px; margin: 10px 0; }
+.rate .hd { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rate p { margin: 6px 0 0; font-size: 13px; }
+.rate details { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.pool-top { display: grid; grid-template-columns: 140px minmax(0,1fr); gap: 12px; align-items: center; }
+.chart-box { margin-top: 12px; }
+.chart-box h3 { font-size: 13px; font-weight: 600; color: var(--muted); margin: 0 0 4px; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 6px; overflow: hidden; }
+.seg button { background: none; border: 0; color: var(--muted); padding: 3px 10px; cursor: pointer; font: inherit; font-size: 12px; }
+.seg button.on { background: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.wide { grid-column: 1 / -1; }
+#statsGrid { grid-template-columns: repeat(auto-fill, minmax(min(480px, 100%), 1fr)); }
+#statsOverview { grid-template-columns: minmax(0, 1fr); }
+.card { min-width: 0; }
+.card.wide .pool-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(440px, 100%), 1fr)); gap: 0 22px; align-items: start; }
+.hero { grid-template-columns: auto minmax(0,1fr) auto; }
+.hero-mix .gc-donut-wrap { flex-wrap: nowrap; }
+table.cmp { width: 100%; border-collapse: collapse; font-size: 12px; margin-top: 8px; }
+table.cmp th, table.cmp td { padding: 3px 6px; text-align: right; border-bottom: 1px solid var(--line); white-space: nowrap; }
+table.cmp th:first-child, table.cmp td:first-child { text-align: left; }
+table.cmp th { color: var(--muted); font-weight: 600; vertical-align: bottom; }
+table.cmp th small { display: block; font-weight: 400; font-size: 10px; }
+table.cmp td.me { color: var(--accent); font-weight: 700; }
+.cmp-wrap { overflow-x: auto; }
+.src { font-size: 11px; color: var(--muted); margin-top: 4px; }
+.src a { color: var(--muted); word-break: break-all; }
+.pool-top .kv { grid-template-columns: repeat(auto-fit, minmax(92px, 1fr)); margin: 0; }
+.more-golds summary { cursor: pointer; font-size: 12px; color: var(--muted); margin: 8px 0 4px; }
+.pager { display: flex; gap: 8px; align-items: center; justify-content: center; margin-top: 10px; }
+td.ic { width: 34px; padding-right: 0; }
+
+/* ── 圖表 ── */
+.gc-slot { width: 100%; min-width: 0; min-height: 40px; }
+.gc-slot.gc-static * { animation: none !important; }
+.gc-bars { display: flex; align-items: flex-start; }
+.gc-axis-col, .gc-side { flex: none; }
+.gc-scrollwrap { position: relative; flex: 1 1 auto; min-width: 0; }
+.gc-scroll { overflow-x: hidden; overflow-y: hidden; }
+.gc-scroll.on { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--muted) var(--panel2); padding-bottom: 2px; }
+.gc-scrollwrap::before, .gc-scrollwrap::after { content: ""; position: absolute; top: 0; bottom: 10px; width: 32px; pointer-events: none;
+  opacity: 0; transition: opacity .2s; z-index: 1; }
+.gc-scrollwrap::before { left: 0; background: linear-gradient(90deg, var(--panel) 10%, transparent); }
+.gc-scrollwrap::after { right: 0; background: linear-gradient(270deg, var(--panel) 10%, transparent); }
+.gc-scrollwrap.more-left::before, .gc-scrollwrap.more-right::after { opacity: 1; }
+.gc-hint { font-size: 11px; color: var(--muted); margin-top: 2px; }
+.gc-keys { display: flex; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--muted); margin-top: 4px; }
+.gc-keys i { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 4px; vertical-align: -1px; }
+svg.gc { display: block; font-size: 10px; overflow: visible; }
+.gc-grid { stroke: var(--line); stroke-width: 1; }
+.gc-tick { fill: var(--muted); font-size: 10px; }
+.gc-val { fill: var(--muted); font-size: 9px; }
+.gc-ini { fill: #fff; font-size: 11px; font-weight: 700; }
+.gc-ava-bg { opacity: .9; }
+.gc-ref { stroke: var(--muted); stroke-dasharray: 4 3; } .gc-ref-t { fill: var(--muted); font-size: 10px; }
+.gc-ref.hard { stroke: var(--danger); } .gc-ref-t.hard { fill: var(--danger); }
+.gc-ref.exp { stroke: var(--ok); } .gc-ref-t.exp { fill: var(--ok); }
+.gc-ref-v { fill: var(--muted); font-size: 11px; font-weight: 700; }
+.gc-ref-v.hard { fill: var(--danger); } .gc-ref-v.exp { fill: var(--ok); }
+.gc-theory { fill: none; stroke: var(--ok); stroke-width: 2; }
+.gc-dot { fill: var(--ok); }
+.gc-track { fill: none; stroke: var(--panel2); stroke-width: 18; }
+.gc-gauge .gc-track { stroke-width: 12; }
+.gc-center { fill: var(--text); font-size: 20px; font-weight: 700; }
+.gc-center-s { fill: var(--muted); font-size: 10px; }
+.gc-soft { fill: var(--text); }
+.gc-bar:hover rect, .gc-col:hover { filter: brightness(1.25); }
+.gc-grow { transform-box: fill-box; transform-origin: 50% 100%; animation: grow .7s cubic-bezier(.2,.9,.3,1) both; }
+.gc-col { transform-box: fill-box; transform-origin: 50% 100%; animation: grow .6s ease-out both; }
+@keyframes grow { from { transform: scaleY(0); } }
+.gc-draw { stroke-dasharray: 1; animation: draw 1.2s .3s ease-out both; }
+@keyframes draw { from { stroke-dashoffset: 1; } to { stroke-dashoffset: 0; } }
+.gc-sweep { animation: sweep 1s ease-out both; }
+@keyframes sweep { from { stroke-dasharray: 0 var(--c); } }
+.gc-donut-wrap { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+.gc-legend { list-style: none; margin: 0; padding: 0; font-size: 12px; min-width: 150px; }
+.gc-legend li { display: grid; grid-template-columns: 12px 1fr auto auto; gap: 6px; align-items: center; padding: 1px 0; }
+.gc-legend i { width: 10px; height: 10px; border-radius: 3px; }
+.gc-legend em { font-style: normal; color: var(--muted); min-width: 44px; text-align: right; }
+.gc-luck { margin: 8px 0 2px; }
+.gc-luck-track { position: relative; height: 10px; border-radius: 5px;
+  background: linear-gradient(90deg, #5a6272 0%, #7d8aa3 30%, #c9c9c9 50%, #e8cf7a 75%, #ffb347 100%); }
+.gc-luck-mark { position: absolute; top: -4px; left: var(--x); width: 4px; height: 18px; margin-left: -2px; border-radius: 2px;
+  background: #fff; box-shadow: 0 0 0 2px #000, 0 0 10px rgba(255,255,255,.7); animation: slide 1s cubic-bezier(.2,.9,.3,1) both; }
+@keyframes slide { from { left: 50%; opacity: 0; } }
+.gc-luck-scale { display: flex; justify-content: space-between; font-size: 10px; color: var(--muted); }
+.card.enter { animation: enter .5s ease-out both; }
+@keyframes enter { from { opacity: 0; transform: translateY(10px); } }
+
+/* 動畫開關與減少動態 */
+html.no-anim *, html.no-anim *::before, html.no-anim *::after { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  html:not(.force-anim) *, html:not(.force-anim) *::before, html:not(.force-anim) *::after { animation: none !important; transition: none !important; }
+}
+@media (max-width: 700px) {
+  .pool-top { grid-template-columns: minmax(0,1fr); justify-items: center; }
+  .pool-top > .kv { width: 100%; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .hero { grid-template-columns: minmax(0,1fr); }
+  .hero-mix .gc-donut-wrap { flex-wrap: wrap; justify-content: center; }
+}
+</style>
+<script>/*__CHARTS_JS__*/</script>
+</head>
+<body>
+<div class="app">
+<aside>
+  <h1>抽卡<span>統計</span></h1>
+  <div class="games" id="gameNav"></div>
+</aside>
+<div class="content">
+<header>
+  <nav>
+    <button data-tab="stats" class="on">統計</button>
+    <button data-tab="records">紀錄</button>
+    <button data-tab="accounts">帳號與匯入</button>
+  </nav>
+  <div class="acc-pick">
+    <select id="accSel" aria-label="帳號"></select>
+    <button class="btn" id="animBtn" title="切換動畫（也會依系統「減少動態效果」設定）" aria-pressed="true">動畫：開</button>
+    <button class="btn primary" id="syncBtn">同步</button>
+  </div>
+</header>
+
+<main>
+  <div id="syncStatus" class="status hidden"></div>
+
+  <section id="tab-stats">
+    <div id="statsEmpty" class="card hidden"></div>
+    <div id="statsHero"></div>
+    <div id="statsGrid" class="grid"></div>
+    <div id="statsOverview" class="grid"></div>
+  </section>
+
+  <section id="tab-records" class="hidden">
+    <div class="card">
+      <div class="row">
+        <select id="recKind"><option value="">全部</option><option value="char">角色</option><option value="weapon">武器</option></select>
+        <select id="recRarity"></select>
+        <span class="muted small" id="recCount"></span>
+        <button class="btn" id="exportBtn" style="margin-left:auto">匯出 CSV</button>
+      </div>
+      <div class="scroll"><table>
+        <thead><tr><th>時間</th><th>卡池</th><th class="ic"></th><th>名稱</th><th>星級</th><th>備註</th></tr></thead>
+        <tbody id="recBody"></tbody>
+      </table></div>
+      <div class="pager" id="recPager"></div>
+    </div>
+  </section>
+
+  <section id="tab-accounts" class="hidden">
+    <div id="silverImport" class="card hidden">
+      <h2>直接讀取白銀之城官方紀錄（實驗性）</h2>
+      <p class="muted small">先選卡池。可按「一鍵讀取」在本機自動取得授權後直接讀取；也可將自己的完整 Beta 匯入字串貼到下方。全程本機、不經第三方代查，帳號依伺服器與角色自動區分，無須填寫下方手動匯入的代號。</p>
+      <div class="row">
+        <select id="silverDirectPool" aria-label="官方查詢卡池"><option value="">全部卡池</option></select>
+        <button class="btn" id="silverOneClick">一鍵讀取白銀之城紀錄</button>
+        <button class="btn hidden" id="silverCancel">取消讀取</button>
+      </div>
+      <div class="row">
+        <input class="grow" type="password" autocomplete="off" spellcheck="false" id="silverPaste" placeholder="或在這裡貼上完整 Beta 匯入字串，貼上即讀取" aria-label="貼上完整 Beta 匯入字串">
+      </div>
+      <p class="muted small">「一鍵讀取」需本機取得模組 silver-oneclick 與主程式放在同一資料夾，並已在遊戲內登入；全程只打官方端點、字串只在記憶體、不寫檔。兩種方式都不保存字串、不經第三方。請勿貼帳號密碼、網址或單獨的登入憑證，使用後請自行清除剪貼簿歷程。</p>
+      <div id="silverDirectMsg" style="white-space:pre-line" class="small" role="status"></div>
+      <hr>
+      <h2>匯入白銀之城破幕紀錄</h2>
+      <div class="row"><input id="silverUID" placeholder="UID 或本機代號" aria-label="UID 或本機代號"><select id="silverPool" aria-label="匯入卡池"></select></div>
+      <details>
+        <summary>匯入官方逐頁回應（繁中／簡中）</summary>
+        <p class="muted small">先填上方帳號並選卡池。每格貼一頁 get_list 的成功回應本文，最新為第 1 頁。須同一帳號、同池且含全部頁數。請勿貼請求、網址、HAR 或憑證。</p>
+        <p class="muted small">若只能看到遊戲畫面，請用下方手填。此處不會連線到遊戲。日期沿用伺服器時間，請勿與其他來源混用。</p>
+        <div id="silverPages"></div>
+        <div class="row">
+          <button class="btn" id="silverAdd">增加一頁</button>
+          <button class="btn" id="silverPagesBtn">檢查並匯入全部頁面</button>
+          <button class="btn" id="silverReset">清空分頁</button>
+        </div>
+        <div class="small" id="silverPagesMsg" role="status"></div>
+      </details>
+      <p class="muted small">選擇卡池，每行輸入「序號,星級,名稱,時間」。每類卡池從最舊的第 1 抽開始編號，追加時接續原序號。時間可省略。</p>
+      <p class="muted small">限時池的當期限定五星填 5UP，非限定五星填 5歪，不確定填 5。</p>
+      <textarea id="silverText" aria-label="破幕紀錄" rows="5" style="width:100%" placeholder="1,3,物品名稱&#10;2,5UP,灰姑娘,2026-12-14 12:00:00"></textarea>
+      <p class="muted small">也可直接貼上 Silver Palace Pity 的 Export JSON，自動辨識全部卡池。請沿用同一份備份追加，避免與手填資料混用。只貼紀錄，請勿貼網址或憑證。</p>
+      <button class="btn" id="silverBtn">匯入紀錄</button>
+      <div id="silverMsg" class="small"></div>
+    </div>
+
+    <div class="card ef-only">
+      <h2>加入帳號（建議：帳號 token，之後一鍵同步）</h2>
+      <div class="row">
+        <label>伺服器
+          <select id="provider">
+            <option value="gryphline">國際服（亞服 / 歐美服）</option>
+            <option value="hypergryph">國服（官服 / B 服）</option>
+          </select>
+        </label>
+      </div>
+      <ol class="steps">
+        <li><button class="btn" id="openLogin">① 開啟鷹角通行證登入頁</button>，在瀏覽器登入你的帳號。</li>
+        <li>登入後 <button class="btn" id="openToken">② 開啟 token 頁</button>，會看到一段 JSON。</li>
+        <li>把整段內容（或其中 <code>content</code> 的值）貼到下面，按「加入」。</li>
+      </ol>
+      <textarea id="accToken" placeholder='{"code":0,"data":{"content":"…"},"msg":""}'></textarea>
+      <div class="row"><button class="btn primary" id="loginBtn">加入</button><span id="loginMsg" class="small"></span></div>
+      <div class="warn">帳號 token 等同你的登入憑證：不要給任何人、不要貼到網站上。本程式只在本機用它換取抽卡 token，
+        並以 Windows DPAPI 加密存在 exe 旁的 <code>data</code> 資料夾。若擔心外洩，可到鷹角使用者中心登出所有裝置使其失效。</div>
+    </div>
+
+    <div class="card hoyo-only hidden">
+      <h2>同步（從遊戲快取取得紀錄）</h2>
+      <p class="muted small">先在遊戲內開啟一次「抽卡紀錄」頁（讓遊戲把網址寫進快取），再按右上角「同步」。
+        只會新增紀錄，不會刪除或修改已有的資料；網址只在記憶體使用，不會被儲存。帳號請先用下方「匯入」建立。</p>
+      <div class="row"><input id="dataFolder" class="grow" placeholder="遊戲資料夾（*_Data，例如 …\StarRail_Data；留空 = 使用上次填的，或自動從 Player.log 尋找）"></div>
+    </div>
+
+    <div class="card">
+      <h2>已加入的帳號</h2>
+      <div class="scroll"><table>
+        <thead><tr><th>暱稱</th><th>角色 ID</th><th>伺服器</th><th>筆數</th><th>上次同步</th><th class="ef-only">自動換 token</th><th></th></tr></thead>
+        <tbody id="accBody"></tbody>
+      </table></div>
+    </div>
+
+    <div class="card ef-only">
+      <h2>備用：手動貼 u8 token</h2>
+      <p class="muted small">若你用其他方式（例如攔截遊戲請求）拿到抽卡網址中的 <code>u8_token</code> / <code>token</code>，可在這裡直接同步一次。此 token 時效很短，不會被保存。</p>
+      <div class="row">
+        <label>伺服器 ID <select id="manServer"><option value="2">2（亞服）</option><option value="3">3（歐美服）</option><option value="1">1（國服）</option></select></label>
+      </div>
+      <textarea id="manToken" placeholder="u8 token"></textarea>
+      <div class="row"><button class="btn" id="manBtn">識別並同步</button><span id="manMsg" class="small"></span></div>
+    </div>
+
+    <div class="card ef-only">
+      <h2>匯入舊版資料</h2>
+      <p class="muted small">把舊版 Tauri 程式的 <code>endfield_gacha.db</code> 匯入到目前選擇的帳號（遊戲只保留約 6 個月紀錄，舊資料建議先匯入）。重複紀錄會自動略過。</p>
+      <div class="row"><input id="legacyPath" class="grow" placeholder="舊資料庫路徑"><button class="btn" id="legacyBtn">匯入</button></div>
+      <span id="legacyMsg" class="small"></span>
+    </div>
+
+    <div class="card" id="iconCard">
+      <h2>角色／武器圖片</h2>
+      <p class="muted small" id="iconInfo"></p>
+      <div class="row"><button class="btn" id="iconBtn">下載圖片到本機</button><span class="small" id="iconMsg" role="status"></span></div>
+      <p class="muted small">下載的是整份公開圖鑑（不是只抓你抽到的），請求不帶 UID、token 或任何帳號資料；圖片存在程式旁的 <code>cache\icons</code>，之後離線可用。抓不到的物品顯示名稱首字的替代圖。圖片版權屬各遊戲公司。</p>
+    </div>
+
+    <div class="card" id="hoyoImport">
+      <h2>匯入（絕區零、星穹鐵道）</h2>
+      <p class="muted small">從 HoYo.Gacha 資料庫或 UIGF 檔案匯入，會依內容自動分到各遊戲帳號；重複紀錄會自動略過。</p>
+      <div class="row"><input id="hoyoPath" class="grow" placeholder="HoYo 資料庫路徑（留空 = %USERPROFILE%\Downloads\HoYo.Gacha.v1.db）"><button class="btn" id="hoyoBtn">匯入 HoYo 資料庫</button></div>
+      <div class="row"><input id="uigfPath" class="grow" placeholder="UIGF 檔案路徑（.json）"><button class="btn" id="uigfBtn">匯入 UIGF</button></div>
+      <div id="importMsg" class="small"></div>
+    </div>
+  </section>
+</main>
+</div>
+</div>
+
+<script>
+const SESSION = "__SESSION__";
+const $ = (id) => document.getElementById(id);
+const ENDFIELD = "endfield";
+// 載入 /api/games 失敗時的備援（只含終末地）
+const FALLBACK_GAMES = [{ id: ENDFIELD, name: "終末地", canSync: true, categories: [],
+  tiers: [{ tier: 3, rank: 6, label: "6★" }, { tier: 2, rank: 5, label: "5★" }, { tier: 1, rank: 4, label: "4★" }] }];
+let games = FALLBACK_GAMES;
+let accounts = [];
+let currentGame = lsGet("game") || ENDFIELD;
+let currentId = 0;
+let pollTimer = null;
+let statsSeq = 0;
+
+function lsGet(k) { try { return localStorage.getItem(k); } catch { return null; } }
+function lsSet(k, v) { try { localStorage.setItem(k, String(v)); } catch {} }
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method, headers: { "X-Session": SESSION, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || res.statusText);
+  return data;
+}
+
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+function fmtTs(ts) {
+  let n = Number(ts);
+  if (!n) return esc(ts);
+  if (n < 1e12) n *= 1000;
+  const d = new Date(n), p = (x) => String(x).padStart(2, "0");
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+const serverLabel = (a) => a.game === "silverpalace" ? "本機匯入" : a.provider === "hypergryph" ? "國服" : (a.serverName || ({ 2: "亞服", 3: "歐美服" }[a.serverId]) || "國際服");
+
+// ── 遊戲 ──
+const accGame = (a) => a.game || ENDFIELD;
+const curGame = () => games.find((g) => g.id === currentGame) || games[0];
+const gameAccounts = () => accounts.filter((a) => accGame(a) === curGame().id);
+function tierLabel(g, tier) {
+  const t = (g.tiers || []).find((x) => x.tier === tier);
+  return t ? t.label : ({ 3: "金", 2: "紫", 1: "藍" }[tier]);
+}
+function tierOfRank(g, rank) { return (g.tiers || []).find((x) => x.rank === rank); }
+
+function renderGameNav() {
+  $("gameNav").innerHTML = games.map((g) =>
+    `<button data-game="${esc(g.id)}" class="${g.id === curGame().id ? "on" : ""}">${esc(g.name)}</button>`).join("");
+}
+$("gameNav").onclick = (e) => {
+  const id = e.target.dataset && e.target.dataset.game;
+  if (!id || id === curGame().id) return;
+  currentGame = id; lsSet("game", id); currentId = 0;
+  guarded(refresh);
+};
+// 依目前遊戲調整介面：同步按鈕、終末地專用區塊、紀錄篩選
+function applyGameUI() {
+  const g = curGame();
+  renderGameNav();
+  const isEf = g.id === ENDFIELD;
+  document.querySelectorAll(".ef-only").forEach((el) => el.classList.toggle("hidden", !(g.canSync && isEf)));
+  document.querySelectorAll(".hoyo-only").forEach((el) => el.classList.toggle("hidden", !(g.canSync && !isEf)));
+  const silver = g.id === "silverpalace";
+  $("silverImport").classList.toggle("hidden", !silver);
+  $("hoyoImport").classList.toggle("hidden", silver);
+  $("recKind").options[1].textContent = silver ? "劇目與首演" : "角色";
+  $("recKind").options[2].textContent = silver ? "獨白" : "武器";
+  if (silver && !$("silverPool").options.length) {
+    const enPool = {
+      limited: "Limited-Time Repertoire",
+      motive: "Limited-Time Monologue",
+      standard: "Standard Repertoire",
+      smotive: "Standard Monologue",
+      debut: "Debut Performance",
+    };
+    for (const c of g.categories) {
+      $("silverPool").add(new Option(c.name, c.nativeType));
+      $("silverDirectPool").add(new Option(enPool[c.nativeType] ? c.name + "（" + enPool[c.nativeType] + "）" : c.name, c.nativeType));
+    }
+  }
+  $("syncBtn").classList.toggle("hidden", !g.canSync);
+  const t3 = tierLabel(g, 3), t2 = tierLabel(g, 2);
+  const r3 = (g.tiers.find((x) => x.tier === 3) || {}).rank || 0, r2 = (g.tiers.find((x) => x.tier === 2) || {}).rank || 0;
+  const prev = $("recRarity").value;
+  $("recRarity").innerHTML = `<option value="0">全部星級</option><option value="${esc(r3)}">只看 ${esc(t3)}</option><option value="${esc(r2)}">${esc(t2)} 以上</option>`;
+  if ([...$("recRarity").options].some((o) => o.value === prev)) $("recRarity").value = prev;
+}
+
+// ── 分頁 ──
+document.querySelectorAll("nav button").forEach((b) => b.onclick = () => showTab(b.dataset.tab));
+function showTab(t) {
+  document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === t));
+  ["stats", "records", "accounts"].forEach((x) => $("tab-" + x).classList.toggle("hidden", x !== t));
+  if (t === "records") guarded(loadRecords);
+  if (t === "stats") drawCharts();
+}
+async function guarded(fn) {
+  try { await fn(); } catch (e) { showStatus(esc(e.message || e), "err"); }
+}
+
+// ── 帳號 ──
+async function loadAccounts() {
+  accounts = await api("GET", "/api/accounts");
+  const mine = gameAccounts();
+  const saved = Number(lsGet("acc." + curGame().id) || 0);
+  if (!mine.find((a) => a.id === currentId)) currentId = 0;
+  if (!currentId) currentId = (mine.find((a) => a.id === saved) || mine[0] || {}).id || 0;
+  applyGameUI();
+  $("accSel").innerHTML = mine.length
+    ? mine.map((a) => `<option value="${esc(a.id)}" ${a.id === currentId ? "selected" : ""}>${esc(a.nickname || a.roleId || a.uid)}（${esc(serverLabel(a))}）</option>`).join("")
+    : `<option value="0">尚未加入帳號</option>`;
+  $("accSel").disabled = !mine.length;
+  $("syncBtn").disabled = !currentId;
+  const sync = curGame().canSync && curGame().id === ENDFIELD;
+  $("accBody").innerHTML = mine.map((a) => `<tr>
+    <td>${esc(a.nickname || a.uid)}</td><td>${esc(a.roleId)}</td><td>${esc(serverLabel(a))}</td><td>${esc(a.pullCount)}</td>
+    <td>${esc(a.lastSync || "—")}</td>${sync ? `<td>${a.hasToken ? "✓" : "<span class='muted'>—</span>"}</td>` : ""}
+    <td>${a.hasToken ? `<button class="btn small" data-forget="${esc(a.id)}">移除 token</button> ` : ""}<button class="btn danger small" data-del="${esc(a.id)}">刪除</button></td>
+  </tr>`).join("") || `<tr><td colspan="7" class="muted">尚未加入帳號</td></tr>`;
+}
+function pickAccount(id) { currentId = id; lsSet("acc." + curGame().id, id); }
+$("accSel").onchange = () => { pickAccount(Number($("accSel").value)); guarded(refresh); };
+$("accBody").onclick = async (e) => {
+  const del = e.target.dataset.del, forget = e.target.dataset.forget;
+  try {
+    if (del && confirm("刪除此帳號及其所有抽卡紀錄？此動作無法復原。")) { await api("DELETE", "/api/accounts/" + del); await refresh(); }
+    if (forget && confirm("移除保存的帳號 token？之後需重新登入才能一鍵同步，紀錄不受影響。")) { await api("POST", `/api/accounts/${forget}/forget-token`); await loadAccounts(); }
+  } catch (err) { showStatus(esc(err.message), "err"); }
+};
+$("openLogin").onclick = () => guarded(() => api("POST", "/api/open", { provider: $("provider").value, which: "login" }));
+$("openToken").onclick = () => guarded(() => api("POST", "/api/open", { provider: $("provider").value, which: "token" }));
+$("loginBtn").onclick = async () => {
+  $("loginMsg").textContent = "驗證中…"; $("loginMsg").className = "small muted";
+  try {
+    const before = new Set(accounts.map((a) => a.id));
+    const list = await api("POST", "/api/login", { provider: $("provider").value, accountToken: $("accToken").value });
+    $("accToken").value = "";
+    const fresh = list.find((a) => !before.has(a.id));
+    if (fresh) pickAccount(fresh.id);
+    $("loginMsg").textContent = "已加入，可以按右上角「同步」。"; $("loginMsg").className = "small status ok";
+    await refresh();
+  } catch (e) { $("loginMsg").textContent = e.message; $("loginMsg").className = "small status err"; }
+};
+$("manBtn").onclick = async () => {
+  $("manMsg").textContent = "識別中…";
+  try {
+    const prov = $("manServer").value === "1" ? "hypergryph" : "gryphline";
+    const acc = await api("POST", "/api/manual", { provider: prov, serverId: $("manServer").value, u8Token: $("manToken").value });
+    $("manToken").value = ""; $("manMsg").textContent = "";
+    pickAccount(acc.id);
+    await loadAccounts(); watchSync();
+  } catch (e) { $("manMsg").textContent = e.message; $("manMsg").className = "small status err"; }
+};
+$("legacyBtn").onclick = async () => {
+  if (!currentId) { $("legacyMsg").textContent = "請先加入並選擇帳號"; return; }
+  try {
+    const r = await api("POST", "/api/import/" + currentId, { path: $("legacyPath").value });
+    $("legacyMsg").textContent = `匯入完成，新增 ${r.added} 筆。`; $("legacyMsg").className = "small status ok";
+    await refresh();
+  } catch (e) { $("legacyMsg").textContent = e.message; $("legacyMsg").className = "small status err"; }
+};
+
+// ── HoYo / UIGF 匯入 ──
+function importSummary(r) {
+  const name = (k) => { const g = games.find((x) => x.id === k); return g ? g.name : k; };
+  const keys = [...new Set([...Object.keys(r.added || {}), ...Object.keys(r.skipped || {})])];
+  if (!keys.length) return "沒有可匯入的紀錄。";
+  return keys.map((k) => `${esc(name(k))}：新增 ${esc((r.added || {})[k] || 0)} 筆、略過 ${esc((r.skipped || {})[k] || 0)} 筆`).join("<br>");
+}
+async function doImport(path, body, btn, msg = $("importMsg")) {
+  msg.className = "small muted"; msg.textContent = "匯入中…";
+  btn.disabled = true;
+  try {
+    const r = await api("POST", path, body);
+    msg.className = "small status ok"; msg.innerHTML = importSummary(r);
+    await refresh();
+  } catch (e) { msg.className = "small status err"; msg.innerHTML = esc(e.message || e); }
+  btn.disabled = false;
+}
+// 攔下貼上動作，字串不進表單、URL、儲存區或錯誤訊息。
+$("silverPaste").onbeforeinput = e => e.preventDefault();
+$("silverPaste").ondrop = e => e.preventDefault();
+$("silverPaste").onpaste = e => {
+  e.preventDefault();
+  const data = e.clipboardData || window.clipboardData;
+  if (!$("silverPaste").disabled) readSilverDirect(data ? data.getData("text/plain") : "");
+};
+// 直讀與一鍵共用的結果處理：成功則更新帳號與統計，失敗則顯示已遮蔽的分段診斷。
+async function applySilverResult(response, msg) {
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    msg.className = "small status err";
+    msg.textContent = response.status === 403
+      ? "本機工作階段已失效（程式可能已重啟），請重新整理頁面後再操作。"
+      : (result.error || "讀取失敗（HTTP " + response.status + "）");
+    return;
+  }
+  const total = Object.values(result.counts).reduce((sum,n) => sum+n,0);
+  let summary = result.details.join("\n");
+  if (result.failures) {
+    const failed = Array.isArray(result.failedPools) && result.failedPools.length ? "（" + result.failedPools.join("、") + "）" : "";
+    summary += "\n部分卡池失敗" + failed + "，可在上方下拉選單單獨選擇失敗的卡池後再重試。";
+  }
+  const statusCls = "small status " + (result.failures || !total ? "err" : "ok");
+  if (!total || curGame().id !== "silverpalace") {
+    msg.textContent = summary;
+    msg.className = statusCls;
+    return;
+  }
+  try {
+    await loadAccounts();
+    if (curGame().id !== "silverpalace") {
+      msg.textContent = summary;
+      msg.className = statusCls;
+      return;
+    }
+    const account = gameAccounts().find(a => a.uid === result.uid);
+    if (!account || !account.pullCount) throw Error();
+    pickAccount(account.id);
+    $("recKind").value = "";
+    $("recRarity").value = "0";
+    await refresh();
+    if (currentId === account.id) {
+      if (!$("statsGrid").children.length) throw Error();
+      summary += "\n已選取匯入帳號，共 " + account.pullCount + " 筆。可切換至「統計」或「紀錄」查看。";
+    }
+    msg.textContent = summary;
+    msg.className = statusCls;
+  } catch {
+    msg.textContent = summary + "\n更新帳號或統計失敗，請重新整理。";
+    msg.className = "small status err";
+  }
+}
+async function readSilverDirect(value) {
+  const msg = $("silverDirectMsg"), field = $("silverPaste"), pool = $("silverDirectPool");
+  const cancel = $("silverCancel"), oneClick = $("silverOneClick"), ctrl = new AbortController();
+  field.disabled = pool.disabled = oneClick.disabled = true;
+  cancel.classList.remove("hidden");
+  cancel.onclick = () => ctrl.abort();
+  msg.className = "small muted";
+  msg.textContent = "正在向官方逐池逐頁循序查詢（遇限流會自動放慢重試），每池讀完後分別寫入…";
+  try {
+    const pending = fetch("/api/silverpalace/direct?pool=" + encodeURIComponent(pool.value), {
+      method: "POST", headers: {"X-Session": SESSION, "Content-Type": "text/plain;charset=UTF-8"},
+      cache: "no-store", redirect: "error", credentials: "omit", signal: ctrl.signal, body: value
+    });
+    value = "";
+    await applySilverResult(await pending, msg);
+  } catch {
+    msg.className = "small status err";
+    msg.textContent = ctrl.signal.aborted ? "已取消，已完成的卡池仍保留，請重新整理確認。" : "本機連線失敗，請使用目前執行版本開啟的頁面重試。";
+  } finally {
+    field.disabled = pool.disabled = oneClick.disabled = false; field.value = "";
+    cancel.classList.add("hidden"); cancel.onclick = null;
+  }
+}
+async function readSilverOneClick() {
+  const msg = $("silverDirectMsg"), field = $("silverPaste"), pool = $("silverDirectPool");
+  const cancel = $("silverCancel"), oneClick = $("silverOneClick"), ctrl = new AbortController();
+  field.disabled = pool.disabled = oneClick.disabled = true;
+  cancel.classList.remove("hidden");
+  cancel.onclick = () => ctrl.abort();
+  msg.className = "small muted";
+  msg.textContent = "正在本機取得入口字串（讀取遊戲保存的登入狀態、向官方換取各池授權），再逐池循序讀取…";
+  try {
+    const pending = fetch("/api/silverpalace/oneclick?pool=" + encodeURIComponent(pool.value), {
+      method: "POST", headers: {"X-Session": SESSION},
+      cache: "no-store", redirect: "error", credentials: "omit", signal: ctrl.signal
+    });
+    await applySilverResult(await pending, msg);
+  } catch {
+    msg.className = "small status err";
+    msg.textContent = ctrl.signal.aborted ? "已取消，已完成的卡池仍保留，請重新整理確認。" : "本機連線失敗，請使用目前執行版本開啟的頁面重試。";
+  } finally {
+    field.disabled = pool.disabled = oneClick.disabled = false;
+    cancel.classList.add("hidden"); cancel.onclick = null;
+  }
+}
+$("silverOneClick").onclick = readSilverOneClick;
+// 只送出顯示欄位，不將原始網路回應、下一頁游標等交給資料庫。
+function addSilverPage() {
+  const box = $("silverPages"), n = box.children.length + 1;
+  const label = document.createElement("label"), field = document.createElement("textarea");
+  label.textContent = "第 " + n + " 頁";
+  field.rows = 3; field.style.width = "100%"; field.placeholder = "貼上此頁 JSON 回應本文";
+  field.spellcheck = false; field.autocomplete = "off";
+  label.append(field); box.append(label);
+}
+function readSilverPage(field, i) {
+  const number = i + 1;
+  let result;
+  try { result = JSON.parse(field.value.trim()); }
+  catch { throw Error("第 " + number + " 頁缺少有效的 JSON 回應"); }
+  const {code, data} = result || {};
+  if (code !== 0 || !Array.isArray(data?.log_data)) throw Error("第 " + number + " 頁不是成功的破幕回應");
+  const log_data = data.log_data.map(row => {
+    const {item_name, pool_type_name, level, date} = row || {};
+    return {item_name, pool_type_name, level, date};
+  });
+  return {number, code, data: {page: data.page ?? result.page, total_page: data.total_page, log_data}};
+}
+$("silverAdd").onclick = addSilverPage;
+$("silverReset").onclick = () => {
+  $("silverPages").replaceChildren(); addSilverPage(); $("silverPagesMsg").textContent = "";
+};
+addSilverPage();
+$("silverPagesBtn").onclick = () => {
+  const msg = $("silverPagesMsg");
+  try {
+    const pages = [...$("silverPages").querySelectorAll("textarea")].map(readSilverPage);
+    return doImport("/api/import/silverpalace", {
+      uid: $("silverUID").value, pool: $("silverPool").value, pages
+    }, $("silverPagesBtn"), msg);
+  } catch (e) { msg.className = "small status err"; msg.textContent = e.message; }
+};
+$("silverBtn").onclick = () => doImport("/api/import/silverpalace", {
+  uid: $("silverUID").value, pool: $("silverPool").value, text: $("silverText").value
+}, $("silverBtn"), $("silverMsg"));
+$("hoyoBtn").onclick = () => doImport("/api/import/hoyo", { path: $("hoyoPath").value }, $("hoyoBtn"));
+$("uigfBtn").onclick = () => doImport("/api/import/uigf", { path: $("uigfPath").value }, $("uigfBtn"));
+
+// ── 同步 ──
+$("syncBtn").onclick = async () => {
+  const acc = accounts.find((a) => a.id === currentId);
+  if (!acc) return;
+  let u8 = "";
+  const body = {};
+  if (curGame().id !== ENDFIELD) {
+    body.dataFolder = $("dataFolder").value.trim();
+  } else if (!acc.hasToken) {
+    u8 = prompt("此帳號沒有保存帳號 token，請貼上 u8 token（或到「帳號與匯入」頁重新登入）：") || "";
+    if (!u8) return;
+    body.u8Token = u8;
+  }
+  try { await api("POST", "/api/sync/" + currentId, body); watchSync(); }
+  catch (e) { showStatus(esc(e.message), "err"); }
+};
+function showStatus(html, cls) {
+  const el = $("syncStatus");
+  el.className = "status " + (cls || ""); el.innerHTML = html;
+}
+function watchSync() {
+  clearInterval(pollTimer);
+  $("syncBtn").disabled = true;
+  pollTimer = setInterval(async () => {
+    let s;
+    try { s = await api("GET", "/api/sync/status"); } catch { return; }
+    const warns = (s.warnings || []).map((w) => `<div class="small">⚠ ${esc(w)}</div>`).join("");
+    if (s.running) { showStatus(`⟳ ${esc(s.stage)}${warns}`); return; }
+    clearInterval(pollTimer); $("syncBtn").disabled = !currentId;
+    if (s.error) showStatus(`同步失敗：${esc(s.error)}（已存下 ${esc(s.added)} 筆）${warns}`, "err");
+    else showStatus(`同步完成，新增 ${esc(s.added)} 筆紀錄。${warns}`, "ok");
+    guarded(refresh);
+  }, 700);
+}
+
+// ── 動畫開關：預設依系統「減少動態效果」，使用者切換後記住 ──
+function applyAnim() {
+  const v = lsGet("anim");
+  const reduce = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const on = v ? v === "on" : !reduce;
+  document.documentElement.classList.toggle("no-anim", !on);
+  document.documentElement.classList.toggle("force-anim", on && reduce);
+  $("animBtn").textContent = "動畫：" + (on ? "開" : "關");
+  $("animBtn").setAttribute("aria-pressed", String(on));
+}
+$("animBtn").onclick = () => { lsSet("anim", document.documentElement.classList.contains("no-anim") ? "on" : "off"); applyAnim(); };
+applyAnim();
+
+// ── 圖片（本機快取） ──
+const iconMaps = {};
+let iconPoll = null;
+async function loadIcons(game) {
+  try { iconMaps[game] = await api("GET", "/api/icons/" + encodeURIComponent(game)); } catch { iconMaps[game] = {}; }
+  renderIconCard();
+}
+function iconSrc(game, id, name) {
+  const m = iconMaps[game];
+  if (!m) return "";
+  const f = (id && m.byId && m.byId[id]) || (name && m.byName && m.byName[name]);
+  return f ? `/icons/${encodeURIComponent(game)}/${encodeURIComponent(f)}` : "";
+}
+const initial = (name) => [...String(name || "?").trim()][0] || "?";
+function avatar(game, item, tier, size = "", glow = false) {
+  const src = iconSrc(game, item.itemId, item.name);
+  const cls = `ava ${size} t${tier}${glow && tier === 3 ? " glow" : ""}`;
+  const ini = esc(initial(item.name));
+  return `<span class="${cls}" title="${esc(item.name)}" data-ini="${ini}">${src
+    ? `<img src="${esc(src)}" alt="" loading="lazy" decoding="async" onerror="this.parentNode.textContent=this.parentNode.dataset.ini">`
+    : ini}</span>`;
+}
+function renderIconCard() {
+  const g = curGame(), m = iconMaps[g.id] || {};
+  const j = m.job;
+  $("iconBtn").classList.toggle("hidden", !m.available);
+  $("iconBtn").disabled = !!(j && j.running);
+  if (!m.available) { $("iconInfo").textContent = m.note || "這款遊戲沒有圖片來源。"; $("iconMsg").textContent = ""; return; }
+  $("iconInfo").innerHTML = `來源：<a href="${esc(m.home)}" target="_blank" rel="noreferrer">${esc(m.source)}</a>${m.note ? "（" + esc(m.note) + "）" : ""}。` +
+    (m.cached ? `已快取 ${esc(m.cached)} 張${m.failed ? `，${esc(m.failed)} 張下載失敗` : ""}（${esc(m.updatedAt || "")}）。` : "尚未下載。");
+  if (j && j.running) $("iconMsg").textContent = `下載中 ${j.done}/${j.total || "…"}`;
+  else if (j && j.error) { $("iconMsg").className = "small status err"; $("iconMsg").textContent = j.error; }
+  else if (j) { $("iconMsg").className = "small status ok"; $("iconMsg").textContent = `完成：${j.done - j.failed} 張可用，${j.failed} 張失敗。`; }
+}
+$("iconBtn").onclick = async () => {
+  const game = curGame().id;
+  $("iconMsg").className = "small muted";
+  try { iconMaps[game] = await api("POST", `/api/icons/${encodeURIComponent(game)}/download`); }
+  catch (e) { $("iconMsg").className = "small status err"; $("iconMsg").textContent = e.message; return; }
+  clearInterval(iconPoll);
+  iconPoll = setInterval(async () => {
+    await loadIcons(game);
+    const j = (iconMaps[game] || {}).job;
+    if (!j || !j.running) { clearInterval(iconPoll); if (game === curGame().id) guarded(loadStats); }
+  }, 800);
+};
+
+// ── 統計 ──
+const num = (v) => (typeof v === "number" && isFinite(v) ? v : 0);
+const dash = (v, d = 1) => (num(v) > 0 ? num(v).toFixed(d) : "—");
+function pct(n, total) { return total > 0 ? (n / total * 100).toFixed(1) + "%" : "—"; }
+const TIER_COLOR = { 3: "var(--r6)", 2: "var(--r5)", 1: "var(--r4)", 0: "var(--r0)" };
+
+// 圖表依容器實際寬度繪製：先放佔位，排版完成後量寬度再畫；視窗大小改變時重畫（不重播動畫）。
+const chartFns = new Map();
+let chartSeq = 0;
+function chartSlot(fn) {
+  const id = "ch" + ++chartSeq;
+  chartFns.set(id, fn);
+  return `<div class="gc-slot" data-ch="${id}"></div>`;
+}
+function drawCharts() {
+  document.querySelectorAll(".gc-slot[data-ch]").forEach((el) => {
+    const fn = chartFns.get(el.dataset.ch), w = Math.floor(el.clientWidth);
+    if (!fn || !w || +el.dataset.w === w) return;
+    el.classList.toggle("gc-static", !!el.dataset.w);
+    el.dataset.w = w;
+    el.innerHTML = fn(w);
+    GC.initScroll(el);
+  });
+}
+let resizeTimer = 0;
+window.addEventListener("resize", () => { clearTimeout(resizeTimer); resizeTimer = setTimeout(drawCharts, 120); });
+
+const GOLD_SHOW = 12;
+function goldList(g, p) {
+  const list = (p.sixList || []).slice().reverse(); // 新到舊
+  if (list.length > GOLD_SHOW) {
+    return goldItems(g, p, list.slice(0, GOLD_SHOW)) +
+      `</div><details class="more-golds"><summary>顯示其餘 ${list.length - GOLD_SHOW} 個</summary><div class="golds">` +
+      goldItems(g, p, list.slice(GOLD_SHOW)) + `</div></details><div>`;
+  }
+  return goldItems(g, p, list);
+}
+function goldItems(g, p, list) {
+  const hasVer = list.some((s) => s.version);
+  const hard = num(p.pityMax), exp = p.rating ? num(p.rating.expected) : 0;
+  let prev = null, html = "";
+  list.forEach((s, i) => {
+    const v = s.version || "";
+    if (hasVer && v !== prev) html += `<div class="ver">${v ? "版本 " + esc(v) : "版本未知"}</div>`;
+    prev = v;
+    const tag = p.hasUp === true && s.up === true ? `<span class="tag up">UP</span>` : p.hasUp === true && s.up === false ? `<span class="tag lose">歪</span>` : "";
+    const cls = exp && !s.isFree ? (s.pity <= exp * 0.7 ? "lo" : s.pity >= Math.max(exp * 1.2, hard * 0.85) ? "hi" : "") : "";
+    html += `<span class="gold ${s.isFree ? "free" : ""}" style="animation-delay:${Math.min(i * 40, 800)}ms" title="${esc(s.poolName)} · ${fmtTs(s.gachaTs)}">` +
+      `${avatar(g.id, s, 3, "sm", true)}<span><span class="nm">${esc(s.name)}</span>${tag}<br><span class="pt">${s.isFree ? "免費" : `<b class="${cls}">${esc(s.pity)}</b> 抽`}</span></span></span>`;
+  });
+  return html;
+}
+
+function gradeBadge(gr, fallback) {
+  return gr ? `<span class="grade ${esc(gr.key)}">${esc(gr.label)}</span>` : `<span class="grade na">${esc(fallback || "樣本不足")}</span>`;
+}
+
+// 並列「你」「玩家平均」「理論值」。玩家平均照網站公開的數字，不推估。
+const shortSite = (s) => String(s || "").split("（")[0];
+function compareBlock(g, p) {
+  const r = p.rating, list = p.players || [];
+  if (!list.length) return p.playersNote ? `<div class="src">玩家平均：${esc(p.playersNote)}</div>` : "";
+  const t3 = tierLabel(g, 3);
+  const featured = g.id === "silverpalace" && p.featuredLimit;
+  const theoryAvg = r && !featured ? num(r.expected) : 0;
+  const win = r && r.win;
+  const rows = [
+    { name: `平均出${t3}抽數`, me: dash(p.avgSix), pl: (x) => (x.avgPity ? x.avgPity.toFixed(1) : "—"), th: theoryAvg ? theoryAvg.toFixed(1) : "—" },
+    { name: `${t3}出率`, me: pct(num(p.six), num(p.total)), pl: (x) => (x.rate ? x.rate.toFixed(2) + "%" : "—"), th: theoryAvg ? (100 / theoryAvg).toFixed(2) + "%" : "—" },
+  ];
+  if (list.some((x) => x.winRate || x.winText) || (win && win.trials)) {
+    const meWin = win && win.trials ? pct(win.wins, win.trials) : p.hasUp && num(p.upWinRate) > 0 ? num(p.upWinRate).toFixed(1) + "%" : "—";
+    rows.push({ name: featured ? "限定五星占比" : "不歪率", me: meWin, pl: (x) => (x.winRate ? x.winRate.toFixed(2) + "%" : x.winText || "—"),
+      th: win && win.p ? (win.p * 100).toFixed(0) + "%" : "—" });
+  }
+  const head = `<tr><th></th><th>你</th>${list.map((x) => `<th>玩家平均<small>${esc(shortSite(x.site))}</small></th>`).join("")}<th>理論值<small>官方機率</small></th></tr>`;
+  const body = rows.map((row) => `<tr><td>${esc(row.name)}</td><td class="me">${esc(row.me)}</td>${list.map((x) => `<td>${esc(row.pl(x))}</td>`).join("")}<td>${esc(row.th)}</td></tr>`).join("");
+  const srcs = list.map((x) => {
+    const n = x.players ? x.players.toLocaleString() + " 人" : x.playersText || "未標明";
+    return `<div class="src">${esc(x.site)}：${esc(x.scope)}；樣本 ${esc(n)}${x.pulls ? `、${esc(x.pulls.toLocaleString())} 抽` : ""}；` +
+      `${x.dataDate ? `資料擷取 ${esc(x.dataDate)}，` : ""}${esc(x.date)} 查詢。${x.winText ? `不歪率 ${esc(x.winText)}。` : ""}${esc(x.note || "")}` +
+      ` <a href="${esc(x.url)}" target="_blank" rel="noreferrer noopener">${esc(x.url)}</a></div>`;
+  }).join("");
+  const notes = [featured ? `理論值是限定五星的間隔；網站的平均是任意五星，因此限定的理論欄留空。` : ""].filter(Boolean).map((t) => `<div class="src">${esc(t)}</div>`).join("");
+  return `<div class="cmp-wrap"><table class="cmp">${head}${body}</table></div>${srcs}${notes}
+    <div class="src">玩家平均來自公開追蹤網站，樣本是自願上傳紀錄的玩家，不代表全體；評等仍以官方機率的理論值計算。</div>`;
+}
+
+function ratingBlock(g, p) {
+  const r = p.rating;
+  if (!r) return [`<div class="rate small muted">此卡池沒有可用的官方機率模型，不評價。${compareBlock(g, p)}</div>`, ""];
+  const win = r.win;
+  let winHtml = "";
+  if (win && win.trials > 0) {
+    const lose = win.trials - win.wins;
+    const labels = win.label === "限定" ? ["限定", "非限定"] : ["不歪", "歪"];
+    winHtml = `<div class="chart-box"><h3>${win.label === "限定" ? "限定／非限定" : "歪／不歪"}${win.p ? `<span class="theory">理論 ${esc((win.p * 100).toFixed(0))}%</span>` : ""}</h3>
+      ${GC.donut([{ label: labels[0], value: win.wins, color: "var(--ok)" }, { label: labels[1], value: lose, color: "var(--danger)" }],
+        { center: pct(win.wins, win.trials), sub: labels[0] + "率", aria: labels.join("／") })}
+      <div class="small" style="margin-top:6px">${win.p ? gradeBadge(win.grade) + " " : ""}${esc(win.comment)}</div></div>`;
+  }
+  return [`<div class="rate">
+    <div class="hd">${gradeBadge(r.grade)}<b>${esc(r.target)}運氣</b><span class="theory" title="依官方機率算出的理論分布，不是玩家實際平均">理論值</span>
+      ${r.grade ? `<span class="small muted">百分位 ${esc(num(r.luck).toFixed(0))}</span>` : ""}</div>
+    ${r.grade ? GC.luckBar(num(r.luck), r.grade.key) : ""}
+    <p>${esc(r.comment)}</p>
+    ${compareBlock(g, p)}
+    <details><summary>計算依據</summary>
+      <div>樣本：${esc(r.samples)} 次完整間隔（目前墊的抽數不算）${r.samples ? `，你的平均 ${esc(num(r.mean).toFixed(1))} 抽` : ""}；理論期望 ${esc(num(r.expected).toFixed(1))} 抽。</div>
+      <div>模型：${esc(r.note)}</div>
+      <div>機率來源：${esc(r.source)}（${esc(r.sourceDate)}）。評等用官方機率的理論分布計算；玩家平均只並列參考，因為自願上傳的樣本有偏差。</div>
+    </details>
+  </div>`, winHtml];
+}
+
+function goldBars(g, p) {
+  const list = p.sixList || [];
+  if (!list.length) return "";
+  const t3 = tierLabel(g, 3);
+  const items = list.map((s) => ({
+    value: num(s.pity), label: s.name, initial: initial(s.name), img: iconSrc(g.id, s.itemId, s.name),
+    color: p.hasUp === true && s.up === false ? "var(--danger)" : "var(--r6)", dashed: s.isFree,
+    title: `${s.name}：${s.isFree ? "免費抽出" : s.pity + " 抽"}${p.hasUp === true ? (s.up === true ? "（UP）" : s.up === false ? "（歪）" : "") : ""}・${fmtTs(s.gachaTs)}`,
+  }));
+  const lines = [];
+  if (num(p.pityMax)) lines.push({ value: num(p.pityMax), name: "保底", text: String(p.pityMax), cls: "hard" });
+  if (p.rating && !(g.id === "silverpalace" && p.featuredLimit)) lines.push({ value: num(p.rating.expected), name: "理論期望", text: num(p.rating.expected).toFixed(1), cls: "exp" });
+  const max = num(p.pityMax);
+  return `<div class="chart-box"><h3>每次出${esc(t3)}所用抽數（舊→新）</h3>${chartSlot((w) => GC.bars(items, { width: w, max, lines, aria: "每次出金抽數" }))}</div>`;
+}
+
+function distChart(g, p) {
+  const r = p.rating;
+  const iv = r ? r.intervals || [] : (p.sixList || []).filter((s) => !s.isFree && s.pity > 0).map((s) => s.pity);
+  if (!iv.length) return "";
+  const pmf = r && r.pmf ? r.pmf : null;
+  const hard = pmf ? pmf.length : Math.max(num(p.pityMax), ...iv);
+  const size = 10, n = Math.ceil(hard / size), bins = [];
+  for (let b = 0; b < n; b++) {
+    const lo = b * size + 1, hi = Math.min(hard, (b + 1) * size);
+    const count = iv.filter((v) => v >= lo && v <= hi).length;
+    let expect = null;
+    if (pmf) { expect = 0; for (let k = lo; k <= hi; k++) expect += pmf[k - 1] || 0; expect *= iv.length; }
+    bins.push({ lo, hi, count, expect });
+  }
+  const what = r && g.id === "silverpalace" && p.featuredLimit ? "限定五星間隔" : "出" + tierLabel(g, 3) + "抽數";
+  return `<div class="chart-box"><h3>${esc(what)}分布${pmf ? `<span class="theory">綠線＝理論次數</span>` : ""}</h3>${chartSlot((w) => GC.histogram(bins, { width: w }))}</div>`;
+}
+
+function statCard(g, p, idx, wide) {
+  const total = num(p.total), pity = num(p.pity), pityMax = num(p.pityMax);
+  const t3 = esc(tierLabel(g, 3)), t2 = esc(tierLabel(g, 2)), t1 = esc(tierLabel(g, 1));
+  const up = p.hasUp === true;
+  const banners = (p.banners || []).length > 1 ? `<details class="small"><summary class="muted">各期卡池（${p.banners.length}）</summary>
+    ${p.banners.map((b) => `<div>${esc(b.poolName || b.poolId)}：${esc(b.pulls)} 抽，${t3} ×${esc(b.six)}</div>`).join("")}</details>` : "";
+  const list = goldList(g, p);
+  const [rate, win] = ratingBlock(g, p); // 橫跨整列時，歪／不歪移到右欄平衡高度
+  let gauge = "";
+  if (pityMax > 0) gauge = GC.gauge(pity, pityMax, { soft: p.rating && p.rating.softStart });
+  else if (p.featuredLimit && p.sinceFeatured != null) gauge = GC.gauge(num(p.sinceFeatured), num(p.featuredLimit), { soft: p.rating && p.rating.softStart });
+  const pityText = pityMax > 0 ? `距上次${t3}：<b>${esc(pity)}</b> / ${esc(pityMax)} 抽`
+    : `連續未出${t3}：<b>${esc(pity)}</b> 抽（僅計已匯入紀錄）`;
+  return `<div class="card enter${wide ? " wide" : ""}" style="animation-delay:${Math.min(idx * 70, 500)}ms">
+    <h2>${p.kind === "weapon" ? "🗡 " : ""}${esc(p.name)}</h2>
+    <div class="pool-cols"><div>
+    <div class="pool-top">
+      <div>${gauge || `<div class="muted small">無固定保底資料</div>`}</div>
+      <div class="kv">
+        <div><b>${esc(total)}</b><span>總抽數${num(p.free) ? `（免費 ${esc(p.free)}）` : ""}</span></div>
+        <div><b>${dash(p.avgSix)}</b><span>平均出${t3}</span></div>
+        ${up ? `<div><b>${dash(p.upAvg)}</b><span>UP 平均</span></div>` : ""}
+        ${up ? `<div><b>${num(p.upWinRate) > 0 ? num(p.upWinRate).toFixed(1) + "%" : "—"}</b><span>不歪率</span></div>` : ""}
+        <div><b class="t3">${esc(num(p.six))}</b><span>${t3}・${pct(num(p.six), total)}</span></div>
+        <div><b class="t2">${esc(num(p.five))}</b><span>${t2}・${pct(num(p.five), total)}</span></div>
+        <div><b class="t1">${esc(num(p.four))}</b><span>${t1}・${pct(num(p.four), total)}</span></div>
+      </div>
+    </div>
+    <div class="small">${pityText}</div>
+    ${p.featuredLimit ? `<div class="small">當期限定五星保底 ${num(p.featuredLimit)} 抽，同類限時池繼承。${p.sinceFeatured == null ? "缺少明確的限定五星起點。" : "上次限定五星後已記錄 " + num(p.sinceFeatured) + " 抽。"}</div>` : ""}
+    ${g.id === "silverpalace" && total > p.six + p.five + p.four ? `<div class="small">另有 ${total - p.six - p.five - p.four} 抽未區分 3★、4★，各星級比例僅計已知結果占總抽數的比率。</div>` : ""}
+    ${rate}
+    ${wide ? "" : win}
+    <div class="golds">${list || `<span class="muted small">尚未抽到${t3}</span>`}</div>
+    </div><div>
+    ${goldBars(g, p)}
+    ${distChart(g, p)}
+    ${wide ? win : ""}
+    ${banners}
+    </div></div>
+  </div>`;
+}
+
+function heroCard(g, acc, list) {
+  const total = list.reduce((a, p) => a + num(p.total), 0), golds = list.reduce((a, p) => a + num(p.six), 0);
+  const rated = list.filter((p) => p.rating && p.rating.grade).sort((a, b) => b.rating.samples - a.rating.samples);
+  const head = rated[0];
+  const all = list.flatMap((p) => (p.sixList || []).map((s) => ({ ...s, pool: p.name })));
+  const recent = all.slice(-10).reverse();
+  const t3 = tierLabel(g, 3);
+  const badges = list.filter((p) => p.rating).map((p) =>
+    `<div class="small" style="margin-top:4px">${esc(p.name)}：${gradeBadge(p.rating.grade, p.rating.insufficient ? "樣本不足" : "")}</div>`).join("");
+  return `<div class="card enter hero-card"><div class="hero hero-mix">
+    <div style="text-align:center">${head ? `<div class="small muted">綜合評價（${esc(head.name)}）</div><div style="font-size:22px;margin:6px 0">${gradeBadge(head.rating.grade)}</div><div class="small muted">理論值・百分位 ${esc(num(head.rating.luck).toFixed(0))}</div>`
+      : `<div class="small muted">運氣評價</div><div style="font-size:18px;margin:6px 0">${gradeBadge(null)}</div><div class="small muted">至少 ${3} 次完整間隔才評價</div>`}</div>
+    <div>
+      <h2 style="margin:0">${esc(acc ? (acc.nickname || acc.roleId || acc.uid) : "")}<span class="muted small" style="font-weight:400">・${esc(g.name)}</span></h2>
+      <div class="small">共 <b>${esc(total)}</b> 抽，${esc(t3)} <b class="t3">${esc(golds)}</b> 個（${pct(golds, total)}）</div>
+      ${badges}
+      ${recent.length ? `<div class="small muted" style="margin-top:8px">最近出${esc(t3)}</div><div class="faces">${recent.map((s) => avatar(g.id, s, 3, "", true)).join("")}</div>` : ""}
+    </div>
+    <div><div class="small muted" style="margin-bottom:4px">稀有度占比</div>${GC.donut(rarityParts(g, list), { center: total, sub: "總抽數", aria: "稀有度占比" })}</div></div></div>`;
+}
+
+function rarityParts(g, list) {
+  const six = list.reduce((a, p) => a + num(p.six), 0), five = list.reduce((a, p) => a + num(p.five), 0),
+    four = list.reduce((a, p) => a + num(p.four), 0), total = list.reduce((a, p) => a + num(p.total), 0);
+  const parts = [{ label: tierLabel(g, 3), value: six, color: TIER_COLOR[3] }, { label: tierLabel(g, 2), value: five, color: TIER_COLOR[2] },
+    { label: tierLabel(g, 1), value: four, color: TIER_COLOR[1] }];
+  if (total - six - five - four > 0) parts.push({ label: g.id === "silverpalace" ? "3★ 或 4★" : "其他", value: total - six - five - four, color: TIER_COLOR[0] });
+  return parts;
+}
+
+let trendMode = lsGet("trendMode") || "months";
+function overviewCards(g, list, trend) {
+  let trendHtml = `<p class="muted small">紀錄沒有可用的時間。</p>`;
+  if (trend && (trend.months || []).length) {
+    const series = [{ label: tierLabel(g, 3), color: TIER_COLOR[3] }, { label: tierLabel(g, 2), color: TIER_COLOR[2] },
+      { label: tierLabel(g, 1), color: TIER_COLOR[1] }, { label: "未知", color: TIER_COLOR[0] }];
+    const buckets = fillTrend(trend, trendMode).map((b) => ({ key: b.key, parts: [b.t3, b.t2, b.t1, b.t0] }));
+    const legend = series.map((sr) => `<span><i style="background:${sr.color}"></i>${esc(sr.label)}</span>`).join("");
+    trendHtml = chartSlot((w) => GC.stacked(buckets, series, { width: w, aria: "抽卡趨勢", short: (k) => (trendMode === "days" ? k.slice(5) : k) })) +
+      `<div class="gc-keys">${legend}</div>` +
+      (trend.unknown ? `<div class="small muted">另有 ${esc(trend.unknown)} 抽沒有時間，未列入。</div>` : "");
+  }
+  return `<div class="card enter"><div class="row" style="margin:0 0 6px"><h2 style="margin:0">抽卡趨勢</h2>
+      <span class="seg" style="margin-left:auto"><button data-trend="months" class="${trendMode === "months" ? "on" : ""}">每月</button><button data-trend="days" class="${trendMode === "days" ? "on" : ""}">每日（近 90 天）</button></span></div>
+      ${trendHtml}</div>`;
+}
+// 補齊沒有抽卡的月份／日期，讓時間軸連續
+function fillTrend(trend, mode) {
+  const src = mode === "days" ? trend.days || [] : trend.months || [];
+  if (!src.length) return [];
+  const map = new Map(src.map((b) => [b.key, b]));
+  const out = [];
+  if (mode === "days") {
+    const last = new Date(src[src.length - 1].key + "T00:00:00");
+    const first = new Date(Math.max(new Date(src[0].key + "T00:00:00"), last - 89 * 864e5));
+    for (let d = first; d <= last; d = new Date(d.getTime() + 864e5)) {
+      const k = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      out.push(map.get(k) || { key: k, t3: 0, t2: 0, t1: 0, t0: 0 });
+    }
+  } else {
+    let [y, m] = src[0].key.split("-").map(Number);
+    const [ly, lm] = src[src.length - 1].key.split("-").map(Number);
+    while (y < ly || (y === ly && m <= lm)) {
+      const k = `${y}-${String(m).padStart(2, "0")}`;
+      out.push(map.get(k) || { key: k, t3: 0, t2: 0, t1: 0, t0: 0 });
+      if (++m > 12) { m = 1; y++; }
+    }
+  }
+  return out;
+}
+$("statsOverview").onclick = (e) => {
+  const m = e.target.dataset && e.target.dataset.trend;
+  if (!m || m === trendMode) return;
+  trendMode = m; lsSet("trendMode", m); renderStats();
+};
+
+let lastStats = null;
+function renderStats() {
+  if (!lastStats) return;
+  const { g, list, trend, acc } = lastStats;
+  chartFns.clear();
+  $("statsHero").innerHTML = list.length ? heroCard(g, acc, list) : "";
+  // 卡池數為奇數時，最後一張橫跨整列並在卡片內分兩欄，避免旁邊留白
+  const odd = list.length > 1 && list.length % 2 === 1;
+  $("statsGrid").innerHTML = list.map((p, i) => statCard(g, p, i, odd && i === list.length - 1)).join("");
+  $("statsOverview").innerHTML = list.length ? overviewCards(g, list, trend) : "";
+  drawCharts();
+}
+
+async function loadStats() {
+  const grid = $("statsGrid"), empty = $("statsEmpty");
+  const g = curGame(), seq = ++statsSeq;
+  if (!iconMaps[g.id]) await loadIcons(g.id); else renderIconCard();
+  if (!currentId) {
+    lastStats = null;
+    grid.innerHTML = $("statsHero").innerHTML = $("statsOverview").innerHTML = "";
+    empty.classList.remove("hidden");
+    empty.innerHTML = g.canSync && g.id !== ENDFIELD
+      ? `<h2>還沒有資料</h2><p class="muted">先到「帳號與匯入」頁匯入 HoYo 資料庫或 UIGF 檔案建立帳號，之後在遊戲內開啟一次抽卡紀錄頁，再按右上角「同步」。</p>`
+      : g.canSync
+      ? `<h2>還沒有資料</h2><p class="muted">先到「帳號與匯入」頁加入帳號，再按右上角「同步」。</p>`
+      : `<h2>還沒有資料</h2><p class="muted">到「帳號與匯入」頁直接讀取官方紀錄，也可匯入逐頁回應、手動輸入破幕紀錄，或貼上 Silver Palace Pity 備份。</p>`;
+    return;
+  }
+  const id = currentId;
+  const [stats, trend] = await Promise.all([api("GET", "/api/stats/" + id), api("GET", "/api/trend/" + id).catch(() => null)]);
+  if (seq !== statsSeq) return; // 已切換帳號，丟棄過期結果
+  const list = Array.isArray(stats) ? stats : [];
+  empty.classList.toggle("hidden", list.length > 0);
+  if (!list.length) empty.innerHTML = `<h2>這個帳號還沒有紀錄</h2><p class="muted">${g.canSync ? "按右上角「同步」取得紀錄。" : "請用匯入更新資料。"}</p>`;
+  lastStats = { g, list, trend, acc: accounts.find((a) => a.id === id) };
+  renderStats();
+}
+
+// ── 紀錄 ──
+const REC_PAGE = 200;
+let recRows = [], recPage = 0;
+async function loadRecords() {
+  if (!currentId) { recRows = []; $("recBody").innerHTML = ""; $("recPager").innerHTML = ""; $("recCount").textContent = ""; return; }
+  const id = currentId;
+  const rows = await api("GET", `/api/records/${id}?kind=${encodeURIComponent($("recKind").value)}`);
+  if (id !== currentId) return;
+  const min = Number($("recRarity").value);
+  recRows = (Array.isArray(rows) ? rows : []).filter((r) => r.rarity >= min);
+  recPage = 0;
+  renderRecords();
+}
+function renderRecords() {
+  const g = curGame();
+  const pages = Math.max(1, Math.ceil(recRows.length / REC_PAGE));
+  recPage = Math.min(recPage, pages - 1);
+  $("recCount").textContent = `共 ${recRows.length} 筆`;
+  $("recBody").innerHTML = recRows.slice(recPage * REC_PAGE, (recPage + 1) * REC_PAGE).map((r) => {
+    const t = tierOfRank(g, r.rarity);
+    const cls = t ? "t" + t.tier : "";
+    const ic = t && t.tier >= 2 ? avatar(g.id, r, t.tier, "sm") : "";
+    return `<tr>
+    <td>${fmtTs(r.gachaTs)}</td><td>${esc(r.poolName)}</td><td class="ic">${ic}</td>
+    <td class="${cls}">${esc(r.name)}</td><td class="${cls}">${esc(t ? t.label : r.rarity + "★")}</td>
+    <td class="muted small">${esc([g.id === "silverpalace" && "第 " + r.seqId + " 抽", r.isFree && "免費", r.isNew && "NEW", r.gift && "贈禮"].filter(Boolean).join(" · "))}</td>
+  </tr>`;
+  }).join("");
+  $("recPager").innerHTML = pages > 1 ? `<button class="btn" data-page="${recPage - 1}" ${recPage ? "" : "disabled"}>上一頁</button>
+    <span class="small muted">第 ${recPage + 1} / ${pages} 頁</span>
+    <button class="btn" data-page="${recPage + 1}" ${recPage < pages - 1 ? "" : "disabled"}>下一頁</button>` : "";
+}
+$("recPager").onclick = (e) => {
+  const p = e.target.dataset && e.target.dataset.page;
+  if (p == null || e.target.disabled) return;
+  recPage = Number(p); renderRecords();
+};
+$("recKind").onchange = () => guarded(loadRecords);
+$("recRarity").onchange = () => guarded(loadRecords);
+$("exportBtn").onclick = () => { if (currentId) location.href = `/api/export/${currentId}?s=${SESSION}`; };
+
+async function refresh() {
+  await loadAccounts();
+  await loadStats();
+  if (!$("tab-records").classList.contains("hidden")) await loadRecords();
+}
+
+(async () => {
+  try { const gs = await api("GET", "/api/games"); if (Array.isArray(gs) && gs.length) games = gs; } catch {}
+  if (!games.find((g) => g.id === currentGame)) currentGame = games[0].id;
+  await guarded(refresh);
+  try { const c = await api("GET", "/api/legacy"); if (c.length) $("legacyPath").value = c[0]; } catch {}
+  try { const s = await api("GET", "/api/sync/status"); if (s.running) watchSync(); } catch {}
+})();
+</script>
+</body>
+</html>

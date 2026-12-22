@@ -1,0 +1,14 @@
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/schemas/
+*.db
+*.db-wal
+*.db-shm
+# 遊戲圖片快取不進 git
+icons-cache/
+
+# 編譯時內嵌的卡池表與 UP 名單快照（根目錄的 data/ 規則是給使用者資料用的）
+!src-tauri/data/
+# 發佈腳本的產出（含簽章後的檔案）
+release/

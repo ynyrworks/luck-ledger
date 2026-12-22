@@ -1,0 +1,26 @@
+{
+  "character": {
+    "hard_pity": 80,
+    "soft_pity_start": 65,
+    "soft_pity_rate_boost": 0.06,
+    "base_rate_6star": 0.015,
+    "up_rule": "lose_then_guaranteed",
+    "up_rate_on_hit": 0.5
+  },
+  "weapon": {
+    "hard_pity": 70,
+    "soft_pity_start": 55,
+    "soft_pity_rate_boost": 0.07,
+    "base_rate_6star": 0.018,
+    "up_rule": "independent",
+    "up_rate_on_hit": 0.5
+  },
+  "beginner": {
+    "hard_pity": 50,
+    "soft_pity_start": 40,
+    "soft_pity_rate_boost": 0.06,
+    "base_rate_6star": 0.02,
+    "up_rule": "independent",
+    "up_rate_on_hit": 1.0
+  }
+}

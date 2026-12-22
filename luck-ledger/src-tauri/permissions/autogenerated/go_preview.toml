@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-go-preview"
+description = "Enables the go_preview command without any pre-configured scope."
+commands.allow = ["go_preview"]
+
+[[permission]]
+identifier = "deny-go-preview"
+description = "Denies the go_preview command without any pre-configured scope."
+commands.deny = ["go_preview"]

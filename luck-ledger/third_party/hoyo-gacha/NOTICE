@@ -1,0 +1,22 @@
+第三方程式碼聲明
+================
+
+本目錄隨附的授權文字（LICENSE-MIT、LICENSE-APACHE）屬於下列專案：
+
+  HoYo.Gacha
+  https://github.com/lgou2w/HoYo.Gacha
+  採用提交：f4ba50817a098eec6295a0ed2c4006f9e4b6017f
+  授權：MIT 或 Apache-2.0（雙授權，擇一）
+
+歐非手帳中下列 Rust 檔案的邏輯移植（改寫）自該專案，經由 endfield-gacha-go 的 Go 轉寫再轉回 Rust：
+
+  src-tauri/src/diskcache.rs
+    <- crates/diskcache/src/{addr,block_file,entry_store,index_file,key_collector}.rs
+       （Chromium blockfile 磁碟快取讀取）
+  src-tauri/src/hoyo.rs
+    <- crates/url_finder/src/{dirty,parse,lib}.rs
+       crates/url_scraper/src/{requester,scraper,types}.rs
+       tauri/src/business/{gacha_url,gacha_fetcher,data_folder}.rs
+       （抽卡網址尋找與驗證、分頁抓取、遊戲資料夾定位）
+  src-tauri/src/up.rs 與 src-tauri/data/metadata_snapshot.json
+    <- UP 判定方式與 UP 名單資料（星穹鐵道、絕區零）

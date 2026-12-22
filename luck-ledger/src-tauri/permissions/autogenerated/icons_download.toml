@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-icons-download"
+description = "Enables the icons_download command without any pre-configured scope."
+commands.allow = ["icons_download"]
+
+[[permission]]
+identifier = "deny-icons-download"
+description = "Denies the icons_download command without any pre-configured scope."
+commands.deny = ["icons_download"]
