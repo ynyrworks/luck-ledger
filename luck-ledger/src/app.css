@@ -9,6 +9,7 @@
   --gold: #ffbe55; --purple: #c0a0f8; --blue: #78b2f5;
   --gold-fill: #f2ad3d; --purple-fill: #a889ee; --blue-fill: #5f9fe8; --danger-fill: #ea6464; --ok-fill: #3fba86;
   --g-endfield: #f2c230; --g-zzz: #ff8a3d; --g-hsr: #86a8ff; --g-silverpalace: #c8cfdc;
+  --g-genshin: #4fd1c5; --g-wuwa: #c49bff; --g-arknights: #ff7a7a; --g-nte: #9be15d;
   --shadow: 0 10px 30px #0009; --scrim: #000a;
   color-scheme: dark;
 }
@@ -20,6 +21,7 @@
   --gold: #8a5800; --purple: #6a3fc0; --blue: #2562b0;
   --gold-fill: #b47800; --purple-fill: #8a63dc; --blue-fill: #3f82d6; --danger-fill: #d24a42; --ok-fill: #2b9467;
   --g-endfield: #a67a00; --g-zzz: #c8500f; --g-hsr: #3a63cf; --g-silverpalace: #687084;
+  --g-genshin: #0f7a72; --g-wuwa: #7a4fc4; --g-arknights: #b8352f; --g-nte: #4a7a12;
   --shadow: 0 10px 30px #3a2f1a26; --scrim: #2b241866;
   color-scheme: light;
 }
@@ -142,6 +144,14 @@ kbd { background: var(--panel3); border: 1px solid var(--line-strong); border-bo
     radial-gradient(1.4px 1.4px at 93% 12%, var(--gc), transparent 60%), radial-gradient(1px 1px at 52% 48%, var(--gc), transparent 60%);
   background-size: 190px 96px; opacity: .8; }
 /* 白銀之城：帷幕般的同心弧 */
+/* 原神：菱格 */
+[data-game="genshin"].atmo::before { background: repeating-linear-gradient(45deg, color-mix(in srgb, var(--gc) 22%, transparent) 0 1px, transparent 1px 14px), repeating-linear-gradient(-45deg, color-mix(in srgb, var(--gc) 22%, transparent) 0 1px, transparent 1px 14px); }
+/* 鳴潮：水平聲紋 */
+[data-game="wuwa"].atmo::before { background: repeating-linear-gradient(0deg, color-mix(in srgb, var(--gc) 30%, transparent) 0 1px, transparent 1px 9px); }
+/* 明日方舟：方格 */
+[data-game="arknights"].atmo::before { background: linear-gradient(color-mix(in srgb, var(--gc) 24%, transparent) 1px, transparent 1px) 0 0 / 16px 16px, linear-gradient(90deg, color-mix(in srgb, var(--gc) 24%, transparent) 1px, transparent 1px) 0 0 / 16px 16px; }
+/* 異環：棋盤點 */
+[data-game="nte"].atmo::before { background: radial-gradient(circle, color-mix(in srgb, var(--gc) 40%, transparent) 2px, transparent 2.4px) 0 0 / 18px 18px, radial-gradient(circle, color-mix(in srgb, var(--gc) 40%, transparent) 2px, transparent 2.4px) 9px 9px / 18px 18px; }
 [data-game="silverpalace"].atmo::before { background: repeating-radial-gradient(circle at 100% 0%, transparent 0 17px, color-mix(in srgb, var(--gc) 34%, transparent) 17px 18px); }
 
 ::-webkit-scrollbar { width: 10px; height: 10px; }

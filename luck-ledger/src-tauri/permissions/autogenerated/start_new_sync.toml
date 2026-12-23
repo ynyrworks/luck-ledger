@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-start-new-sync"
+description = "Enables the start_new_sync command without any pre-configured scope."
+commands.allow = ["start_new_sync"]
+
+[[permission]]
+identifier = "deny-start-new-sync"
+description = "Denies the start_new_sync command without any pre-configured scope."
+commands.deny = ["start_new_sync"]

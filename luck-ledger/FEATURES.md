@@ -6,7 +6,7 @@
 
 | 項目 | Go 版 | 歐非手帳 | 驗證 |
 |---|---|---|---|
-| 四款遊戲（終末地、絕區零、星穹鐵道、白銀之城）登錄表 | ✓ | ✅ | `games::registry_matches_go` |
+| 四款遊戲（終末地、絕區零、星穹鐵道、白銀之城）登錄表；0.3.0 再加原神、鳴潮、明日方舟、異環 | ✓（四款） | ✅➕ | `games::registry_matches_go` |
 | 多帳號、暱稱、刪除帳號（連同紀錄） | ✓ | ✅ | 帳號表截圖 |
 | UID 遮罩／顯示完整 ID 切換 | ✓ | ✅ | 截圖 |
 | 統計：各卡池總抽數、保底計數（共享保底、免費抽不計、贈禮不計） | ✓ | ✅ | `stats::pity_free_and_gift`；與 Go 版同一份假資料比對 0 差異 |
@@ -98,11 +98,30 @@
 | 佈景：跟隨系統／淺色／深色，標題列一起換 | ✅ | `theme.test.ts` 檢查兩套佈景的對比（文字 ≥ 4.5:1、圖形 ≥ 3:1） |
 | 各遊戲氛圍：主色＋純 CSS 底紋（斜紋、網點、星點、弧線） | ✅ | 不使用任何遊戲圖像或標誌 |
 
+## 0.3.0：更多遊戲（新）
+
+| 項目 | 驗證 |
+|---|---|
+| 原神：讀遊戲網頁快取的紀錄網址 → hk4e getGachaLog；角色池 301 與 400 合併計算、保留原池別判定 UP；第一次讀取依官方 UID 建帳號 | 🟡 `hoyo::genshin_first_sync_creates_account_and_merges_400`、`up::genshin_second_banner_uses_original_type`（合成快取＋模擬 API） |
+| 原神：UIGF v4 hk4e、HoYo.Gacha 資料庫匯入；空的物品 ID 用名稱補上 | ✅ `imports::uigf_parse_and_import`、`imports::hoyo_db_copy_is_readonly` |
+| 鳴潮：讀 Client.log／debug.log 裡的紀錄網址或貼上網址 → 官方紀錄 API；主機白名單、玩家不符不寫入、時間＋同秒序號當唯一 ID | 🟡 `wuwa::*`（模擬伺服器） |
+| 明日方舟（國服）：鷹角通行證 → 綁定角色 → 官網登入 → 尋訪紀錄分頁；token 以 DPAPI 保存；錯誤訊息不含 token | 🟡 `arknights::login_and_sync_against_mock`、`arknights::errors_are_redacted` |
+| 異環：NTE Gacha Exporter JSON 匯入（驗證格式與版本、不認得的卡池整份不匯入） | ✅ `imports::nte_export_import` |
+| 本程式 CSV 匯回（終末地、白銀之城以外） | ✅ `imports::backup_csv_round_trip` |
+| 運氣評價：原神、鳴潮、明日方舟（附來源與日期）；異環不評價 | ✅ `rating::*` |
+| 圖片：原神（Enka）、鳴潮（Encore）、明日方舟（台服資料表＋頭像庫，一週檢查一次） | ✅ `icons::new_game_catalogs_offline`；實際下載只在測試資料夾跑過 |
+| 偵測已安裝的遊戲（安裝清單、Steam、Epic、LocalLow 資料夾名稱），不連線 | ✅ `detect::*`；在本機唯讀確認過 |
+| 側欄與總覽只顯示有紀錄／偵測到／自己加入的遊戲，可隱藏與排序；設定存在 games.json | ✅ `gameprefs::*`；截圖 |
+| 開啟時自動更新：新遊戲要使用者自己成功更新過一次才加入，可逐款關閉 | ✅ `autosync::new_games_wait_for_first_manual_update` |
+
 ## 沒做到／待下一階段
 
 | 項目 | 說明 |
 |---|---|
-| 真實服務驗證 | 終末地同步、HoYo 同步、白銀直讀與一鍵讀取依規定只用模擬伺服器或模擬模式測過，第一次真實使用時要留意 |
+| 真實服務驗證 | 終末地同步、HoYo 同步（含原神）、鳴潮、明日方舟、白銀直讀與一鍵讀取依規定只用模擬伺服器或模擬模式測過，第一次真實使用時要留意 |
+| 鳴潮加密記錄檔 | 新版遊戲的 Client.log 可能是加密格式，本程式不解；讀不到時請貼上紀錄網址 |
+| 新遊戲的 UP 判定 | 鳴潮、明日方舟、異環沒有可靠的卡池資料，不歪率顯示「未知」 |
+| 新遊戲的玩家平均 | 還沒有可核對的來源，不顯示 |
 | 安裝檔簽章 | 沒有程式碼簽章，SmartScreen 會提示 |
 | macOS／Linux | 只做 Windows |
 | 自動更新 | 依規定不做 |

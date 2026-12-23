@@ -1,6 +1,6 @@
 //! UP 判定。
 //!
-//! - 星鐵、絕區零：依卡池類型與時間範圍比對 UP 名單。判定方式與名單資料來自
+//! - 原神、星鐵、絕區零：依卡池類型與時間範圍比對 UP 名單。判定方式與名單資料來自
 //!   lgou2w/HoYo.Gacha（MIT / Apache-2.0，見 THIRD_PARTY.md）。名單優先唯讀讀取
 //!   %LOCALAPPDATA%\com.lgou2w.hoyo.gacha.v1\GachaMetadata\LatestV2.json，失敗才用內嵌快照。
 //! - 終末地：bhaoo/ArkMetaData 卡池表的內嵌快照（卡池 ID → UP 6★）。快照沒有的卡池為未知。
@@ -106,7 +106,9 @@ pub fn the_up_book() -> &'static UpBook {
 pub fn hoyo_resolve(book: &UpBook, business: i32, r: &Record) -> UpResult {
     let mut out = UpResult::default();
     let Some(banners) = book.get(&business) else { return out };
-    let Ok(nt) = r.pool_type.parse::<i32>() else { return out };
+    // 原神的 400 寫入時併進 301，原本的類型在 pool_id
+    let src = if business == 0 && !r.pool_id.is_empty() { &r.pool_id } else { &r.pool_type };
+    let Ok(nt) = src.parse::<i32>() else { return out };
     let mut found: Option<&UpBanner> = None;
     for b in banners {
         if b.gacha_type != nt {
@@ -191,7 +193,22 @@ mod tests {
         let b = parse_up_book(METADATA_SNAPSHOT).unwrap();
         assert!(b.get(&1).map(|v| v.len()).unwrap_or(0) > 10);
         assert!(b.get(&2).map(|v| v.len()).unwrap_or(0) > 10);
+        assert!(b.get(&0).map(|v| v.len()).unwrap_or(0) > 10, "快照要含原神");
         assert!(!the_endfield_book().pools.is_empty());
+    }
+
+    #[test]
+    fn genshin_second_banner_uses_original_type() {
+        // 以快照裡任一期 400 卡池驗證：判定看的是 pool_id 記下的原本類型
+        let b = parse_up_book(METADATA_SNAPSHOT).unwrap();
+        let ban = b[&0].iter().find(|x| x.gacha_type == 400 && !x.up_golden.is_empty()).unwrap();
+        let r = Record { pool_type: "301".into(), pool_id: "400".into(), item_id: ban.up_golden[0].to_string(), time_ms: ban.start + 1000, ..Default::default() };
+        let u = hoyo_resolve(&b, 0, &r);
+        assert!(u.info.known && u.info.up);
+        // 同一筆若被當成 301，就要看 301 的名單（可能不同）
+        let r301 = Record { pool_id: "301".into(), ..r.clone() };
+        let u301 = hoyo_resolve(&b, 0, &r301);
+        assert!(u301.info.known);
     }
 
     #[test]

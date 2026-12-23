@@ -1,6 +1,6 @@
 [package]
 name = "luck-ledger"
-version = "0.2.2"
+version = "0.3.0"
 description = "歐非手帳 LuckLedger：本機抽卡紀錄與運氣統計"
 edition = "2021"
 publish = false
@@ -53,6 +53,8 @@ windows = { version = "0.62", features = [
   "Win32_System_Threading",
 ] }
 windows-core = "0.62"
+# 偵測已安裝的遊戲（只讀「程式和功能」的解除安裝登錄）
+winreg = "0.56"
 
 [dev-dependencies]
 tempfile = "3"

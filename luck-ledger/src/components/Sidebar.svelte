@@ -1,6 +1,6 @@
 <script lang="ts">
   import { freshness } from "../lib/advice";
-  import { app, accountsOf, GAME_IDS, gameView, runningJob, saveSettings } from "../lib/state.svelte";
+  import { app, accountsOf, gameView, runningJob, saveSettings, shownGames, staleAware } from "../lib/state.svelte";
   import type { ThemePref } from "../lib/types";
   let w = $state(0);
   let narrow = $derived(w > 0 && w < 1180);
@@ -17,7 +17,7 @@
   function status(id: string): "run" | "stale" | "" {
     if (app.jobs.some((j) => j.running && j.game === id)) return "run";
     const accs = app.overview?.find((g) => g.game === id)?.accounts ?? [];
-    return accs.length && accs.every((a) => freshness(a.account.lastSync, a.latestMs, app.now).level === "stale") ? "stale" : "";
+    return accs.length && accs.every((a) => staleAware(id, freshness(a.account.lastSync, a.latestMs, app.now)).level === "stale") ? "stale" : "";
   }
 </script>
 
@@ -41,12 +41,12 @@
     </span>{#if !narrow}<span class="lbl">總覽</span>{/if}
   </a>
   <div class="sep">{#if !narrow}遊戲{/if}</div>
-  {#each GAME_IDS as id, i (id)}
+  {#each shownGames() as id, i (id)}
     {const g = $derived(gameView(id))}
     {const n = $derived(accountsOf(id).length)}
     {const st = $derived(status(id))}
     <a href={`#/g/${id}/${app.route.page === "game" ? app.route.tab : "stats"}`} class={{ on: isOn("game", id) }} aria-current={isOn("game", id) ? "page" : undefined}
-      title={`${g?.name ?? id}（Alt+${i + 1}）${st === "stale" ? "・超過一週沒更新" : st === "run" ? "・更新中" : ""}`} style:--gc={`var(--g-${id})`}>
+      title={`${g?.name ?? id}${i < 9 ? `（Alt+${i + 1}）` : ""}${st === "stale" ? "・超過一週沒更新" : st === "run" ? "・更新中" : ""}`} style:--gc={`var(--g-${id})`}>
       <span class="dot" aria-hidden="true">{g?.short.slice(0, 1)}{#if st}<i class="st {st}"></i>{/if}</span>
       {#if !narrow}
         <span class="lbl">{g?.short ?? id}</span>
@@ -54,6 +54,9 @@
       {/if}
     </a>
   {/each}
+  <a href="#/games" class={["add", { on: isOn("games") }]} aria-current={isOn("games") ? "page" : undefined} title="加入遊戲、隱藏與排序">
+    <span class="ic" aria-hidden="true"><svg viewBox="0 0 20 20" width="18" height="18"><path d="M10 4.5v11M4.5 10h11" stroke-linecap="round" /></svg></span>{#if !narrow}<span class="lbl">加入遊戲</span>{/if}
+  </a>
   <div class="fill"></div>
   {#if auto}
     <div class="amb" role="status" title={`正在背景補上角色圖片，不影響操作${auto.stage ? `（${auto.stage}）` : ""}`}>
@@ -94,6 +97,8 @@
   .hint { color: var(--warn); } .hint.run { color: var(--accent); }
   .sep { font-size: 11px; color: var(--text-faint); padding: 14px 10px 4px; min-height: 18px; }
   .fill { flex: 1; }
+  a.add { color: var(--text-faint); }
+  a.add.on { color: var(--text); }
   .amb { display: grid; gap: 5px; padding: 6px 10px 10px; color: var(--text-dim); width: 100%; }
   .amb .prog { height: 4px; }
   @keyframes pulse { 50% { opacity: .35; } }

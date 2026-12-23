@@ -9,9 +9,46 @@ pub const GAME_ENDFIELD: &str = "endfield";
 pub const GAME_ZZZ: &str = "zzz";
 pub const GAME_HSR: &str = "hsr";
 pub const GAME_SILVER: &str = "silverpalace";
+pub const GAME_GENSHIN: &str = "genshin";
+pub const GAME_WUWA: &str = "wuwa";
+pub const GAME_ARKNIGHTS: &str = "arknights";
+pub const GAME_NTE: &str = "nte";
 
-/// 介面上的遊戲順序。
-pub const GAME_ORDER: [&str; 4] = [GAME_ENDFIELD, GAME_ZZZ, GAME_HSR, GAME_SILVER];
+/// 預設的遊戲順序（使用者可在設定裡重新排序）。
+pub const GAME_ORDER: [&str; 8] = [GAME_ENDFIELD, GAME_ZZZ, GAME_HSR, GAME_SILVER, GAME_GENSHIN, GAME_WUWA, GAME_ARKNIGHTS, GAME_NTE];
+
+/// 0.2.2 以前就有的遊戲：升級的使用者照舊顯示，畫面不會少掉。
+pub const LEGACY_GAMES: [&str; 4] = [GAME_ENDFIELD, GAME_ZZZ, GAME_HSR, GAME_SILVER];
+
+/// 取得紀錄的方式。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum SyncKind {
+    /// 鷹角通行證帳號 token（終末地）
+    EndfieldAccount,
+    /// 遊戲網頁快取裡的紀錄網址（米哈遊三款）
+    HoyoCache,
+    /// 遊戲記錄檔裡的紀錄網址，或手動貼網址（鳴潮）
+    WuwaLog,
+    /// 鷹角通行證帳號 token（明日方舟國服）
+    ArknightsAccount,
+    /// 一鍵讀取或貼上（白銀之城）
+    SilverRead,
+    /// 只能匯入其他工具的檔案
+    ImportOnly,
+}
+
+/// 開啟程式時的自動更新。
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AutoMode {
+    /// 0.2.2 就有的行為：預設開
+    Default,
+    /// 使用者自己成功更新過一次之後才自動更新
+    AfterFirstManual,
+    /// 一律手動
+    Never,
+}
 
 #[derive(Clone, Copy, Debug)]
 pub struct CategoryInfo {
@@ -56,6 +93,12 @@ pub struct Game {
     pub featured_limits: &'static [(&'static str, i32)],
     /// 終末地：不認得的類型依前綴推保底
     pub weapon_prefix_fallback: bool,
+    pub sync: SyncKind,
+    pub auto: AutoMode,
+    /// 可匯入的檔案格式（uigf、hoyo、nte）
+    pub imports: &'static [&'static str],
+    /// 官方保留紀錄的期間（介面提醒用；查不到寫空字串）
+    pub retention: &'static str,
 }
 
 const fn cat(native: &'static str, category: &'static str, name: &'static str, order: i32, pity_max: i32) -> CategoryInfo {
@@ -85,6 +128,10 @@ static SILVER: Game = Game {
     default_pity: 0,
     featured_limits: &[("limited", 100), ("motive", 80)],
     weapon_prefix_fallback: false,
+    sync: SyncKind::SilverRead,
+    auto: AutoMode::Never,
+    imports: &[],
+    retention: "",
 };
 
 static ENDFIELD: Game = Game {
@@ -110,6 +157,10 @@ static ENDFIELD: Game = Game {
     default_pity: 80,
     featured_limits: &[],
     weapon_prefix_fallback: true,
+    sync: SyncKind::EndfieldAccount,
+    auto: AutoMode::Default,
+    imports: &[],
+    retention: "約 90 天",
 };
 
 static ZZZ: Game = Game {
@@ -130,6 +181,10 @@ static ZZZ: Game = Game {
     default_pity: 90,
     featured_limits: &[],
     weapon_prefix_fallback: false,
+    sync: SyncKind::HoyoCache,
+    auto: AutoMode::Default,
+    imports: &["uigf", "hoyo", "csv"],
+    retention: "約 6 個月",
 };
 
 static HSR: Game = Game {
@@ -151,6 +206,121 @@ static HSR: Game = Game {
     default_pity: 90,
     featured_limits: &[],
     weapon_prefix_fallback: false,
+    sync: SyncKind::HoyoCache,
+    auto: AutoMode::Default,
+    imports: &["uigf", "hoyo", "csv"],
+    retention: "約 6 個月",
+};
+
+static GENSHIN: Game = Game {
+    id: GAME_GENSHIN,
+    name: "原神",
+    short: "原神",
+    source: "hoyo-native",
+    can_sync: true,
+    tiers: &[tier(5, 3, "5★"), tier(4, 2, "4★"), tier(3, 1, "3★")],
+    // 400（角色活動祈願-2）與 301 共用保底，寫入時併成 301，原本的類型留在 pool_id。
+    categories: &[
+        cat("301", "special", "角色活動祈願", 0, 90),
+        cat("302", "weapon", "武器活動祈願", 1, 80),
+        cat("500", "chronicled", "集錄祈願", 2, 90),
+        cat("200", "standard", "常駐祈願", 3, 90),
+        cat("100", "beginner", "新手祈願", 4, 90),
+    ],
+    up: UpKind::Hoyo(0),
+    up_independent: false,
+    default_pity: 90,
+    featured_limits: &[],
+    weapon_prefix_fallback: false,
+    sync: SyncKind::HoyoCache,
+    auto: AutoMode::AfterFirstManual,
+    imports: &["uigf", "hoyo", "csv"],
+    retention: "約 6 個月",
+};
+
+static WUWA: Game = Game {
+    id: GAME_WUWA,
+    name: "鳴潮",
+    short: "鳴潮",
+    source: "wuwa-log",
+    can_sync: true,
+    tiers: &[tier(5, 3, "5★"), tier(4, 2, "4★"), tier(3, 1, "3★")],
+    // 卡池類型與名稱對照 GoneTone/wuthering-waves-convene-gacha-analyzer（MIT，繁中介面）；沒有 7。
+    categories: &[
+        cat("1", "special", "角色活動喚取", 0, 80),
+        cat("2", "weapon", "武器活動喚取", 1, 80),
+        cat("3", "standard", "角色常駐喚取", 2, 80),
+        cat("4", "weapon", "武器常駐喚取", 3, 80),
+        cat("8", "voyage", "角色新旅喚取", 4, 80),
+        cat("9", "weapon", "武器新旅喚取", 5, 80),
+        cat("10", "collab", "角色聯動喚取", 6, 80),
+        cat("11", "weapon", "武器聯動喚取", 7, 80),
+        cat("12", "reverb", "角色憶旅喚取", 8, 80),
+        cat("13", "weapon", "武器憶旅喚取", 9, 80),
+        cat("5", "beginner", "新手喚取", 10, 50),
+        cat("6", "beginner", "新手自選喚取", 11, 80),
+    ],
+    up: UpKind::None,
+    up_independent: false,
+    default_pity: 80,
+    featured_limits: &[],
+    weapon_prefix_fallback: false,
+    sync: SyncKind::WuwaLog,
+    auto: AutoMode::AfterFirstManual,
+    imports: &["csv"],
+    retention: "約 6 個月（社群工具說明，未見官方原文）",
+};
+
+static ARKNIGHTS: Game = Game {
+    id: GAME_ARKNIGHTS,
+    name: "明日方舟",
+    short: "明日方舟",
+    source: "arknights-account",
+    can_sync: true,
+    // 官方 rarity 0–5 寫入時加 1，存成星數。
+    tiers: &[tier(6, 3, "6★"), tier(5, 2, "5★"), tier(4, 1, "4★"), tier(3, 0, "3★")],
+    // 官方依「尋訪類別」分頁；限定池每期各自計算保底，這裡按類別合計（見 README）。
+    categories: &[
+        cat("normal", "standard", "標準尋訪", 0, 99),
+        cat("classic", "classic", "中堅尋訪", 1, 99),
+        cat("spring_fest", "special", "春節限定尋訪", 2, 99),
+        cat("summer_fest", "special", "夏季限定尋訪", 3, 99),
+        cat("anniver_fest", "special", "週年限定尋訪", 4, 99),
+        cat("linkage", "collab", "聯動尋訪", 5, 99),
+    ],
+    up: UpKind::None,
+    up_independent: false,
+    default_pity: 99,
+    featured_limits: &[],
+    weapon_prefix_fallback: false,
+    sync: SyncKind::ArknightsAccount,
+    auto: AutoMode::AfterFirstManual,
+    imports: &["csv"],
+    retention: "",
+};
+
+static NTE: Game = Game {
+    id: GAME_NTE,
+    name: "異環",
+    short: "異環",
+    source: "nte-import",
+    can_sync: false,
+    tiers: &[tier(5, 3, "5★"), tier(4, 2, "4★"), tier(3, 1, "3★")],
+    // 卡池分類照 NTE_Gacha_Exporter（MIT）的 pool_id 規則；官方沒有公開保底與機率，不顯示保底上限。
+    categories: &[
+        cat("monopoly_limited", "special", "限定棋盤", 0, 0),
+        cat("monopoly_standard", "standard", "標準棋盤", 1, 0),
+        cat("fork_lottery", "fork", "弧盤研募", 2, 0),
+    ],
+    up: UpKind::None,
+    up_independent: false,
+    default_pity: 0,
+    featured_limits: &[],
+    weapon_prefix_fallback: false,
+    sync: SyncKind::ImportOnly,
+    auto: AutoMode::Never,
+    imports: &["nte", "csv"],
+    retention: "",
 };
 
 /// 以 accounts.game 查登記項；空字串視為終末地（舊資料）。
@@ -160,6 +330,10 @@ pub fn game_of(id: &str) -> Option<&'static Game> {
         GAME_ZZZ => Some(&ZZZ),
         GAME_HSR => Some(&HSR),
         GAME_SILVER => Some(&SILVER),
+        GAME_GENSHIN => Some(&GENSHIN),
+        GAME_WUWA => Some(&WUWA),
+        GAME_ARKNIGHTS => Some(&ARKNIGHTS),
+        GAME_NTE => Some(&NTE),
         _ => None,
     }
 }
@@ -267,6 +441,12 @@ pub struct GameView {
     pub can_sync: bool,
     pub categories: Vec<CategoryView>,
     pub tiers: Vec<TierView>,
+    pub sync: SyncKind,
+    pub auto: AutoMode,
+    pub imports: Vec<String>,
+    pub retention: String,
+    /// 有沒有 UP 判定資料
+    pub has_up: bool,
 }
 
 pub fn game_views() -> Vec<GameView> {
@@ -282,6 +462,11 @@ pub fn game_views() -> Vec<GameView> {
                 name: g.name.into(),
                 short: g.short.into(),
                 can_sync: g.can_sync,
+                sync: g.sync,
+                auto: g.auto,
+                imports: g.imports.iter().map(|s| s.to_string()).collect(),
+                retention: g.retention.into(),
+                has_up: g.up != UpKind::None,
                 categories: cats
                     .into_iter()
                     .map(|c| CategoryView {
@@ -309,7 +494,12 @@ mod tests {
         assert_eq!(pity_max_for(GAME_SILVER, "standard"), 80);
         assert_eq!(game_of(GAME_ZZZ).unwrap().tier_of_rank(4), 3);
         assert_eq!(game_of("").unwrap().id, GAME_ENDFIELD);
-        assert_eq!(game_views().len(), 4);
+        assert_eq!(game_views().len(), GAME_ORDER.len());
+        assert!(GAME_ORDER.iter().all(|g| game_of(g).map(|x| x.id) == Some(*g)), "登記表與順序一致");
+        assert_eq!(pity_max_for(GAME_WUWA, "5"), 50);
+        assert_eq!(pity_max_for(GAME_ARKNIGHTS, "new_fest"), 99, "不認得的明日方舟類別用預設 99");
+        assert_eq!(game_of(GAME_ARKNIGHTS).unwrap().tier_of_rank(6), 3);
+        assert_eq!(game_of(GAME_GENSHIN).unwrap().auto, AutoMode::AfterFirstManual);
         assert_eq!(category_order(GAME_HSR, "1"), 4);
         assert_eq!(pool_type_name(GAME_HSR, "99"), "99");
     }

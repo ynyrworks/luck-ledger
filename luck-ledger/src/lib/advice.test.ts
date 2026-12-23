@@ -15,6 +15,9 @@ describe("下一步提示", () => {
   it("登入過期依遊戲給不同做法", () => {
     expect(nextStep("帳號 token 換取授權失敗（token 可能已失效，請重新登入）", { kind: "sync", game: "endfield" })).toContain("重新加入帳號");
     expect(nextStep("授權已過期（代碼 401）", { kind: "silver", game: "silverpalace" })).toContain("一鍵讀取");
+    expect(nextStep("鷹角帳號 token 已失效", { kind: "sync", game: "arknights" })).toContain("重新加入帳號");
+    expect(nextStep("喚取紀錄網址已過期（大約 1 小時內有效）", { kind: "sync", game: "wuwa" })).toContain("喚取紀錄");
+    expect(nextStep("記錄檔裡找不到喚取紀錄網址", { kind: "sync", game: "wuwa" })).toContain("貼上紀錄網址");
   });
   it("找不到遊戲快取、限流、取消、其他", () => {
     expect(nextStep("遊戲快取裡找不到抽卡紀錄網址，請在遊戲內開啟一次", { kind: "sync", game: "zzz" })).toContain("先在遊戲裡開一次");
@@ -55,5 +58,8 @@ describe("能不能直接更新", () => {
     expect(updatePlan("endfield", true, { hasToken: true }).auto).toBe(true);
     expect(updatePlan("hsr", true, { hasToken: false }).auto).toBe(true);
     expect(updatePlan("zzz", true, undefined).auto).toBe(false);
+    expect(updatePlan("arknights", true, { hasToken: false }).auto).toBe(false);
+    expect(updatePlan("wuwa", true, { hasToken: false }).auto).toBe(true);
+    expect(updatePlan("nte", false, { hasToken: false }).reason).toContain("只能匯入");
   });
 });

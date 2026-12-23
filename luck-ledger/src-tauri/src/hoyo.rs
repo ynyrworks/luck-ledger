@@ -1,4 +1,4 @@
-//! 絕區零與崩壞：星穹鐵道的原生同步：從遊戲 webCaches 磁碟快取找出抽卡紀錄網址，
+//! 原神、絕區零與崩壞：星穹鐵道的原生同步：從遊戲 webCaches 磁碟快取找出抽卡紀錄網址，
 //! 以 end_id 分頁呼叫 getGachaLog 增量同步。
 //!
 //! 移植自 HoYo.Gacha（MIT / Apache-2.0，提交 f4ba50817a098eec6295a0ed2c4006f9e4b6017f；經 Go 版轉寫，見 THIRD_PARTY.md）。
@@ -7,7 +7,7 @@
 
 use crate::db::{Account, Store};
 use crate::diskcache::list_cache_keys;
-use crate::games::{game_of, pool_type_name, GAME_HSR, GAME_ZZZ};
+use crate::games::{game_of, pool_type_name, GAME_GENSHIN, GAME_HSR, GAME_ZZZ};
 use crate::http::{self, do_request, HttpError, Sleeper};
 use crate::jobs::Reporter;
 use crate::record::ImportRow;
@@ -33,6 +33,8 @@ pub fn endpoint(game: &str, zone: &str, ld: bool, base_override: Option<&str>) -
         (GAME_HSR, "global") => "public-operation-hkrpg-sg.hoyoverse.com",
         (GAME_ZZZ, "cn") => "public-operation-nap.mihoyo.com",
         (GAME_ZZZ, "global") => "public-operation-nap-sg.hoyoverse.com",
+        (GAME_GENSHIN, "cn") => "public-operation-hk4e.mihoyo.com",
+        (GAME_GENSHIN, "global") => "public-operation-hk4e-sg.hoyoverse.com",
         _ => return None,
     };
     if ld && game != GAME_HSR {
@@ -44,6 +46,8 @@ pub fn endpoint(game: &str, zone: &str, ld: bool, base_override: Option<&str>) -
         } else {
             "/common/hkrpg_gacha_record/api/getGachaLog"
         }
+    } else if game == GAME_GENSHIN {
+        "/gacha_info/api/getGachaLog"
     } else {
         "/common/gacha_record/api/getGachaLog"
     };
@@ -120,6 +124,7 @@ pub fn parse_hoyo_url(game: &str, raw: &str, created: i64) -> Option<HoyoUrl> {
     let (prefix, type_name, init_name) = match game {
         GAME_HSR => ("hkrpg_", "gacha_type", "default_gacha_type"),
         GAME_ZZZ => ("nap_", "real_gacha_type", "init_log_gacha_base_type"),
+        GAME_GENSHIN => ("hk4e_", "gacha_type", "init_type"),
         _ => return None,
     };
     let zone = z.game_biz.strip_prefix(prefix)?;
@@ -207,9 +212,10 @@ pub fn find_urls(game: &str, folder: &Path) -> Result<Vec<HoyoUrl>, String> {
 
 /// 讀 Unity 的 Player.log 找出遊戲的 *_Data 資料夾。
 pub fn locate_data_folder(game: &str, local_low: &Path) -> Result<PathBuf, String> {
-    let (keyword, bin) = match game {
-        GAME_HSR => ("StarRail_Data", "StarRail.exe"),
-        GAME_ZZZ => ("ZenlessZoneZero_Data", "ZenlessZoneZero.exe"),
+    let pairs: &[(&str, &str)] = match game {
+        GAME_HSR => &[("StarRail_Data", "StarRail.exe")],
+        GAME_ZZZ => &[("ZenlessZoneZero_Data", "ZenlessZoneZero.exe")],
+        GAME_GENSHIN => &[("YuanShen_Data", "YuanShen.exe"), ("GenshinImpact_Data", "GenshinImpact.exe")],
         _ => return Err("此遊戲不支援定位資料夾".into()),
     };
     let mut logs = vec![];
@@ -219,7 +225,8 @@ pub fn locate_data_folder(game: &str, local_low: &Path) -> Result<PathBuf, Strin
             if !e.path().is_dir() {
                 continue;
             }
-            for name in ["Player.log", "Player-prev.log"] {
+            // 原神寫 output_log.txt，其餘寫 Player.log
+            for name in ["Player.log", "Player-prev.log", "output_log.txt"] {
                 let p = e.path().join(name);
                 if p.is_file() {
                     logs.push(p);
@@ -234,7 +241,7 @@ pub fn locate_data_folder(game: &str, local_low: &Path) -> Result<PathBuf, Strin
         let Ok(text) = std::fs::read(&lp) else { continue };
         let text = String::from_utf8_lossy(&text);
         for line in text.lines() {
-            let Some(pos) = line.find(keyword) else { continue };
+            let Some((keyword, bin, pos)) = pairs.iter().find_map(|(k, b)| line.find(k).map(|p| (*k, *b, p))) else { continue };
             let end = pos + keyword.len();
             let Some(colon) = line[..end].rfind(':') else { continue };
             if colon < 1 {
@@ -303,7 +310,7 @@ pub fn to_import_row(game: &str, uid: &str, it: &Value, raw: &str, offset: i32) 
         ms = dt.timestamp_millis();
         time_raw = dt.to_rfc3339(); // 與 HoYo.Gacha 匯入的格式一致
     }
-    Ok(ImportRow {
+    Ok(genshin_fix(ImportRow {
         game: game.into(),
         uid: uid.into(),
         native_type: flex(&it["gacha_type"]),
@@ -318,7 +325,123 @@ pub fn to_import_row(game: &str, uid: &str, it: &Value, raw: &str, offset: i32) 
         rank,
         count,
         raw: raw.into(),
+    }))
+}
+
+/// 原神「名稱 → 物品 ID」對照（4★ 以上；由 Enka 公開資料產生，見 data/genshin_items.json）。
+fn genshin_ids() -> &'static std::collections::HashMap<String, i64> {
+    static M: OnceLock<std::collections::HashMap<String, i64>> = OnceLock::new();
+    M.get_or_init(|| {
+        let v: Value = serde_json::from_str(include_str!("../data/genshin_items.json")).unwrap_or_default();
+        v["items"].as_object().map(|o| o.iter().filter_map(|(k, v)| v.as_i64().map(|n| (k.clone(), n))).collect()).unwrap_or_default()
     })
+}
+
+/// 原神的列在寫入前統一整理（同步、UIGF、HoYo.Gacha 資料庫都走這裡）：
+/// - 400（角色活動祈願-2）與 301 共用保底，類型併成 301；原本的類型記在 pool_id，UP 判定用它。
+/// - 官方紀錄的 item_id 是空的：用名稱查物品 ID（查不到就留空）。
+pub fn genshin_fix(mut r: ImportRow) -> ImportRow {
+    if r.game != GAME_GENSHIN {
+        return r;
+    }
+    if r.native_type == "400" || r.native_type == "301" {
+        r.pool_id = r.native_type.clone();
+        r.native_type = "301".into();
+    } else {
+        r.pool_id = r.native_type.clone();
+    }
+    if r.item_id.is_empty() {
+        if let Some(id) = genshin_ids().get(r.name.trim()) {
+            r.item_id = id.to_string();
+        }
+    }
+    r
+}
+
+/// 組出一頁的請求網址（只在這裡編碼一次）。
+fn page_url(ep: &str, game: &str, u: &HoyoUrl, gacha_type: &str, end_id: &str, size: usize) -> String {
+    let (type_name, init_name) = match game {
+        GAME_ZZZ => ("real_gacha_type", "init_log_gacha_base_type"),
+        GAME_GENSHIN => ("gacha_type", "init_type"),
+        _ => ("gacha_type", "default_gacha_type"),
+    };
+    let mut ser = url::form_urlencoded::Serializer::new(String::new());
+    ser.append_pair("sign_type", &u.sign_type)
+        .append_pair("authkey_ver", &u.authkey_ver)
+        .append_pair("authkey", &u.authkey)
+        .append_pair("game_biz", &u.game_biz)
+        .append_pair("region", &u.region)
+        .append_pair("lang", &u.lang)
+        .append_pair("auth_appid", "webview_gacha")
+        .append_pair(type_name, gacha_type);
+    if !u.init_type.is_empty() {
+        ser.append_pair(init_name, &u.init_type);
+    }
+    if game == GAME_GENSHIN {
+        ser.append_pair("page", "1");
+    }
+    ser.append_pair("end_id", end_id).append_pair("size", &size.to_string());
+    format!("{ep}?{}", ser.finish())
+}
+
+pub fn data_folder_example(game: &str) -> &'static str {
+    match game {
+        GAME_GENSHIN => "Genshin Impact Game\\GenshinImpact_Data（國服為 YuanShen_Data）",
+        GAME_ZZZ => "ZenlessZoneZero Game\\ZenlessZoneZero_Data",
+        _ => "Star Rail\\Game\\StarRail_Data",
+    }
+}
+
+/// 用這個網址看看紀錄屬於哪個 uid（每種卡池只讀第一頁的一筆）。網址過期回傳 Err(ERR_AUTHKEY_EXPIRED)；都沒紀錄回傳 Ok(None)。
+fn probe_uid(client: &reqwest::blocking::Client, game: &str, u: &HoyoUrl, sleeper: &dyn Sleeper, base: Option<&str>) -> Result<Option<(String, String)>, String> {
+    let Some(_) = endpoint(game, &u.zone, false, base) else { return Err("此遊戲或伺服器不支援這個抽卡 API".into()) };
+    for nt in hoyo_types(game) {
+        let Some(ep) = endpoint(game, &u.zone, is_ld(game, nt), base) else { continue };
+        let full = page_url(&ep, game, u, nt, "0", 1);
+        let (_, body) = do_request(client, &|c| c.get(&full).header("Accept", "application/json"), &classify, &[&u.authkey], sleeper).map_err(|e| e.message())?;
+        let v: Value = serde_json::from_slice(&body).map_err(|_| "伺服器回應格式錯誤".to_string())?;
+        if let Some(it) = v["data"]["list"].as_array().and_then(|l| l.first()) {
+            let uid = flex(&it["uid"]);
+            if !uid.is_empty() {
+                return Ok(Some((uid, v["data"]["region"].as_str().unwrap_or(&u.region).to_string())));
+            }
+        }
+    }
+    Ok(None)
+}
+
+/// 第一次更新（還沒有帳號）：從遊戲快取找網址、問出 uid、建帳號後照一般流程同步。回傳 (帳號 ID, 新增筆數)。
+pub fn sync_new(store: &Store, game: &str, folder: &str, env: &HoyoEnv, rep: &dyn Reporter) -> Result<(i64, i64), String> {
+    rep.stage("尋找遊戲資料夾…");
+    let given = folder.trim().trim_matches('"');
+    let dir = if given.is_empty() {
+        locate_data_folder(game, &env.local_low).map_err(|e| format!("無法自動找到遊戲資料夾（{e}），請填入遊戲的 *_Data 資料夾，例如 …\\{}", data_folder_example(game)))?
+    } else {
+        PathBuf::from(given)
+    };
+    rep.stage("讀取遊戲快取…");
+    let mut urls = find_urls(game, &dir)?;
+    if urls.is_empty() {
+        return Err("遊戲快取裡找不到抽卡紀錄網址，請在遊戲內開啟一次抽卡紀錄頁後重試".into());
+    }
+    urls.truncate(MAX_TRY_URLS);
+    rep.stage("確認帳號…");
+    let mut expired = false;
+    for u in &urls {
+        match probe_uid(&env.client, game, u, env.sleeper, env.base.as_deref()) {
+            Ok(Some((uid, _region))) => {
+                let id = store.ensure_account(game, &uid)?;
+                store.set_account_extra(id, "dataFolder", &dir.to_string_lossy())?;
+                let acc = store.account(id)?;
+                let n = sync(store, &acc, "", env, rep)?;
+                return Ok((id, n));
+            }
+            Ok(None) => continue,
+            Err(e) if e == ERR_AUTHKEY_EXPIRED => expired = true,
+            Err(e) => return Err(e),
+        }
+    }
+    Err(if expired { ERR_AUTHKEY_EXPIRED.into() } else { "快取中的抽卡網址都沒有回傳紀錄，無法確認帳號；請在遊戲內開啟一次抽卡紀錄頁後重試".into() })
 }
 
 pub struct FetchOut {
@@ -331,7 +454,6 @@ pub struct FetchOut {
 pub fn fetch_type(client: &reqwest::blocking::Client, game: &str, u: &HoyoUrl, uid: &str, ld: bool, gacha_type: &str, known: &HashSet<String>, rep: &dyn Reporter, label: &str, total: i64, sleeper: &dyn Sleeper, base: Option<&str>) -> (FetchOut, Result<(), String>) {
     let mut out = FetchOut { rows: vec![], seen: false };
     let Some(ep) = endpoint(game, &u.zone, ld, base) else { return (out, Err("此遊戲或伺服器不支援這個抽卡 API".into())) };
-    let (type_name, init_name) = if game == GAME_ZZZ { ("real_gacha_type", "init_log_gacha_base_type") } else { ("gacha_type", "default_gacha_type") };
     let offset = region_offset(&u.region);
     let mut end_id = "0".to_string();
     let mut page = 0;
@@ -347,20 +469,7 @@ pub fn fetch_type(client: &reqwest::blocking::Client, game: &str, u: &HoyoUrl, u
             return (out, Err("分頁數超過上限，已中止".into()));
         }
         rep.stage(&format!("同步 {label}：第 {page} 頁（已新增 {total} 筆）"));
-        let mut ser = url::form_urlencoded::Serializer::new(String::new());
-        ser.append_pair("sign_type", &u.sign_type)
-            .append_pair("authkey_ver", &u.authkey_ver)
-            .append_pair("authkey", &u.authkey)
-            .append_pair("game_biz", &u.game_biz)
-            .append_pair("region", &u.region)
-            .append_pair("lang", &u.lang)
-            .append_pair("auth_appid", "webview_gacha")
-            .append_pair(type_name, gacha_type);
-        if !u.init_type.is_empty() {
-            ser.append_pair(init_name, &u.init_type);
-        }
-        ser.append_pair("end_id", &end_id).append_pair("size", &PAGE_SIZE.to_string());
-        let full = format!("{ep}?{}", ser.finish());
+        let full = page_url(&ep, game, u, gacha_type, &end_id, PAGE_SIZE);
         let body = match do_request(client, &|c| c.get(&full).header("Accept", "application/json"), &classify, &[&u.authkey], sleeper) {
             Ok((_, b)) => b,
             Err(e) => return (out, Err(e.message())),
@@ -400,6 +509,10 @@ pub fn fetch_type(client: &reqwest::blocking::Client, game: &str, u: &HoyoUrl, u
 }
 
 pub fn hoyo_types(game: &str) -> Vec<&'static str> {
+    if game == GAME_GENSHIN {
+        // 400 另外抓，寫入時併進 301
+        return vec!["301", "400", "302", "500", "200", "100"];
+    }
     let Some(g) = game_of(game) else { return vec![] };
     let mut v: Vec<_> = g.categories.iter().collect();
     v.sort_by(|a, b| a.order.cmp(&b.order).then(a.native.cmp(b.native)));
@@ -421,8 +534,9 @@ fn sync_one_url(store: &Store, acc: &Account, uid: &str, u: &HoyoUrl, env: &Hoyo
     let game = acc.game.as_str();
     let (mut total, mut verified) = (0i64, false);
     for nt in hoyo_types(game) {
-        let label = pool_type_name(game, nt);
-        let known = match store.known_seqs(acc.id, nt) {
+        let stored = if game == GAME_GENSHIN && nt == "400" { "301" } else { nt };
+        let label = if stored != nt { format!("{}-2", pool_type_name(game, stored)) } else { pool_type_name(game, nt) };
+        let known = match store.known_seqs(acc.id, stored) {
             Ok(k) => k,
             Err(e) => return (total, verified, Err(e)),
         };
@@ -464,7 +578,7 @@ pub fn resolve_folder(store: &Store, acc: &Account, given: &str, local_low: &Pat
     if !saved.is_empty() {
         return Ok(PathBuf::from(saved));
     }
-    locate_data_folder(&acc.game, local_low).map_err(|e| format!("無法自動找到遊戲資料夾（{e}），請在同步時填入遊戲的 *_Data 資料夾，例如 …\\StarRail_Data"))
+    locate_data_folder(&acc.game, local_low).map_err(|e| format!("無法自動找到遊戲資料夾（{e}），請在同步時填入遊戲的 *_Data 資料夾，例如 …\\{}", data_folder_example(&acc.game)))
 }
 
 pub fn sync(store: &Store, acc: &Account, folder: &str, env: &HoyoEnv, rep: &dyn Reporter) -> Result<i64, String> {
@@ -567,6 +681,42 @@ mod tests {
         assert_eq!(five.gacha_ts, "2023-04-27T10:00:00+08:00");
         // 已存資料夾；再同步不重複
         assert_eq!(sync(&s, &acc, "", &env, &rep).unwrap(), 0);
+    }
+
+    const GI_URL: &str = "1/0/https://public-operation-hk4e-sg.hoyoverse.com/gacha_info/api/getGachaLog?authkey_ver=1&sign_type=2&auth_appid=webview_gacha&init_type=301&authkey=GI%2Bsecret&game_biz=hk4e_global&region=os_asia&lang=zh-tw";
+
+    #[test]
+    fn genshin_first_sync_creates_account_and_merges_400() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().join("GenshinImpact_Data");
+        let cache = data.join("webCaches").join("5.3.0.0").join("Cache").join("Cache_Data");
+        crate::diskcache::tests::synth_cache(&cache, &[(GI_URL, (11_644_473_600u64 + 1_700_000_000) * 1_000_000)]);
+        let srv = testserver::start(|r| {
+            assert!(r.path.starts_with("/gacha_info/api/getGachaLog"), "{}", r.path);
+            assert!(r.path.contains("init_type=301") && r.path.contains("authkey=GI%2Bsecret"));
+            // 官方原神紀錄的 item_id 是空的
+            let item = |id: &str, gt: &str, rank: &str, name: &str| serde_json::json!({"uid": "700", "id": id, "gacha_type": gt, "item_id": "", "count": "1", "time": "2024-07-04 10:00:00", "name": name, "item_type": "角色", "rank_type": rank, "lang": "zh-tw"});
+            let list = if r.path.contains("gacha_type=400&") && r.path.contains("end_id=0") {
+                vec![item("9002", "400", "5", "神里綾華")]
+            } else if r.path.contains("gacha_type=301&") && r.path.contains("end_id=0") {
+                vec![item("9001", "301", "4", "香菱")]
+            } else {
+                vec![]
+            };
+            (200, vec![], serde_json::json!({"retcode": 0, "data": {"list": list, "region": "os_asia"}}).to_string())
+        });
+        let (_d, s) = temp_store();
+        let env = HoyoEnv { client: http::client(), sleeper: &NoSleep, base: Some(srv.base.clone()), local_low: dir.path().into() };
+        let (id, n) = sync_new(&s, GAME_GENSHIN, &data.to_string_lossy(), &env, &NullReporter::default()).unwrap();
+        assert_eq!(n, 2);
+        let acc = s.account(id).unwrap();
+        assert_eq!(acc.uid, "700");
+        let recs = s.pulls(id, "").unwrap();
+        assert!(recs.iter().all(|r| r.pool_type == "301"), "400 併進 301");
+        let ayaka = recs.iter().find(|r| r.seq_id == "9002").unwrap();
+        assert_eq!((ayaka.pool_id.as_str(), ayaka.item_id.as_str()), ("400", "10000002"));
+        // 已有帳號：一般更新不重複
+        assert_eq!(sync(&s, &acc, "", &env, &NullReporter::default()).unwrap(), 0);
     }
 
     #[test]

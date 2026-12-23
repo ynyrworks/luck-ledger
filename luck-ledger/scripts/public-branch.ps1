@@ -4,7 +4,7 @@
 # - 之後每次發佈再執行：在 public 上接一個新提交；內容和上次相同就不動。
 # - 只用暫時索引、git write-tree 與 git commit-tree，不切換分支、不碰目前的工作區與索引。
 # - 作者沿用 HEAD 提交的作者（必須是 GitHub 的 noreply 信箱）。
-# - 只更新本機分支，不會 push；推上 GitHub 請自己執行 git push origin public。
+# - 只更新本機分支，不會 push；推到公開儲存庫請自己執行 git push public-repo public（origin 是私人的開發儲存庫）。
 #
 # 用法（PowerShell 7）：
 #   .\scripts\public-branch.ps1                      # 提交訊息用預設的「歐非手帳 <版本>」
@@ -83,4 +83,4 @@ try {
 $old = if ($parent) { $parent } else { '0' * $commit.Length }
 & $git update-ref -m "public-branch: $ver" refs/heads/public $commit $old
 Write-Output "public 已更新：$commit（$(if ($parent) { "接在 $parent 之後" } else { '新建，沒有父提交' })）"
-Write-Output "檔案數：$(@($names).Count)。推上 GitHub：git push origin public"
+Write-Output "檔案數：$(@($names).Count)。推到公開儲存庫：git push public-repo public"

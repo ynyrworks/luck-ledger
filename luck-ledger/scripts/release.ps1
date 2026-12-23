@@ -16,8 +16,8 @@
 #   .\scripts\release.ps1 -NotesFile notes.txt                       # 演練
 #   .\scripts\release.ps1 -NotesFile notes.txt -SkipBuild            # 用現有建置結果重新簽章
 #   .\scripts\release.ps1 -NotesFile notes.txt -Upload               # 建立草稿 Release 並上傳
-# -Upload 之前要先用 scripts\public-branch.ps1 更新 public 分支並推上 GitHub；
-# Release 的標籤會打在 public 分支的提交上。
+# -Upload 之前要先用 scripts\public-branch.ps1 更新 public 分支，並推到公開儲存庫（遠端 public-repo）；
+# Release 的標籤會打在 public 分支的提交上。origin 是私人的開發儲存庫，不用來發佈。
 param(
   [string]$NotesFile,
   [string]$TargetDir = $env:CARGO_TARGET_DIR,
@@ -217,13 +217,17 @@ if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw '找不到 gh�
 # 標籤要打在 public 分支（乾淨歷史）的提交上，而且那個提交必須已經推上 GitHub
 $publicSha = (& git -C $app rev-parse --verify --quiet 'refs/heads/public').Trim()
 if (-not $publicSha) { throw '本機沒有 public 分支。請先執行 scripts\public-branch.ps1 建立，並推上 GitHub。' }
-$remote = "https://github.com/$repo.git"
+# 查公開儲存庫的遠端（public-repo），並確認它真的指向 $repo，避免查到私人的開發儲存庫
+$remote = 'public-repo'
+$remoteUrl = (& git -C $app remote get-url $remote 2>$null)
+if ($LASTEXITCODE -or -not $remoteUrl) { throw "找不到遠端 $remote。請先執行：git remote add $remote https://github.com/$repo.git" }
+if ($remoteUrl.Trim() -notmatch "github\.com[:/]$([regex]::Escape($repo))(\.git)?$") { throw "遠端 $remote 指向 $remoteUrl，不是 $repo，已中止。" }
 $remoteLine = (& git -C $app ls-remote $remote 'refs/heads/public') | Select-Object -First 1
 if ($LASTEXITCODE) { throw "無法讀取 $remote 的分支清單（網路或權限問題），已中止。" }
 $remoteSha = if ($remoteLine) { ($remoteLine -split '\s+')[0] } else { '' }
 if ($remoteSha -ne $publicSha) {
   $why = if ($remoteSha) { "GitHub 上的 public 是 $remoteSha，本機是 $publicSha" } else { 'GitHub 上還沒有 public 分支' }
-  throw "public 分支還沒推上 GitHub（$why）。請先 git push origin public，確認後再執行 -Upload；否則標籤會打到別的提交上。"
+  throw "public 分支還沒推上 GitHub（$why）。請先 git push public-repo public，確認後再執行 -Upload；否則標籤會打到別的提交上。"
 }
 
 $nf = Join-Path $out 'notes.md'

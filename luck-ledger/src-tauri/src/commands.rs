@@ -2,13 +2,13 @@
 //! 不在 log 或錯誤訊息中放 UID、token 或入口字串。
 
 use crate::db::{Account, Store};
-use crate::games::{self, GAME_ENDFIELD, GAME_HSR, GAME_ORDER, GAME_SILVER, GAME_ZZZ};
+use crate::games::{self, GAME_ARKNIGHTS, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_ORDER, GAME_SILVER, GAME_WUWA, GAME_ZZZ};
 use crate::http::RealSleep;
 use crate::icons::IconCache;
 use crate::jobs::{JobManager, JobState, Reporter};
 use crate::shell::{self, LaunchOpts, Settings, Shot};
 use crate::stats::{full_stats, PoolStats};
-use crate::{endfield, hoyo, imports, migrate, players, silver, trend, up, updater};
+use crate::{arknights, detect, endfield, gameprefs, hoyo, imports, migrate, players, silver, trend, up, updater, wuwa};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -34,6 +34,8 @@ pub struct AppState {
     pub auto_synced: AtomicBool,
     /// 程式更新：上次檢查到的新版、上次套用的結果、是否正在更新
     pub update: Mutex<UpdateRuntime>,
+    /// 本機偵測到的遊戲（每次開啟偵測一次；使用者可要求重新偵測）
+    pub detected: Mutex<Option<std::collections::BTreeMap<String, detect::Detected>>>,
 }
 
 #[derive(Default)]
@@ -481,15 +483,127 @@ pub fn start_sync(id: i64, u8_token: Option<String>, data_folder: Option<String>
                 };
                 endfield::sync(&store, &acc, u8_token.as_deref().unwrap_or(""), &ep, ctx, &sl)?
             }
-            GAME_HSR | GAME_ZZZ => {
-                let local_low = if mock.is_some() { mock_low } else { std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join("AppData").join("LocalLow") };
+            GAME_HSR | GAME_ZZZ | GAME_GENSHIN => {
+                let local_low = if mock.is_some() { mock_low } else { user_local_low() };
                 let env = hoyo::HoyoEnv { client: crate::http::client(), sleeper: &sl, base: mock.clone(), local_low };
                 hoyo::sync(&store, &acc, data_folder.as_deref().unwrap_or(""), &env, ctx)?
+            }
+            GAME_WUWA => {
+                let env = wuwa::WuwaEnv { client: crate::http::client(), sleeper: &sl, base: mock.clone() };
+                wuwa::sync(&store, Some(&acc), data_folder.as_deref().unwrap_or(""), &env, ctx)?.1
+            }
+            GAME_ARKNIGHTS => {
+                let ep = match &mock {
+                    Some(b) => arknights::AkEndpoints::mock(b),
+                    None => arknights::AkEndpoints::official(),
+                };
+                arknights::sync(&store, &acc, &ep, ctx, &sl)?
             }
             _ => return Err("此遊戲不支援同步".into()),
         };
         Ok(json!({"added": n}))
     })
+}
+
+fn user_local_low() -> PathBuf {
+    std::env::var_os("USERPROFILE").map(PathBuf::from).unwrap_or_default().join("AppData").join("LocalLow")
+}
+
+/// 第一次更新（還沒有帳號）：原神、星鐵、絕區零讀遊戲快取；鳴潮讀記錄檔或貼上的網址。
+/// 成功後依官方回傳的 uid 建立帳號。input 可以是資料夾或（鳴潮）網址，空字串表示自動找。
+#[tauri::command]
+pub fn start_new_sync(game: String, input: String, st: State<AppState>) -> R<u64> {
+    let g = games::game_of(&game).filter(|g| g.id == game).ok_or("未知的遊戲")?;
+    if !matches!(g.sync, games::SyncKind::HoyoCache | games::SyncKind::WuwaLog) {
+        return Err(format!("{}要用其他方式加入", g.short));
+    }
+    if let Some(m) = st.opts.sim() {
+        return sim_job(&st, m, "sync", &format!("更新{}", g.short), &game, 0);
+    }
+    let store = st.store.clone();
+    let mock = st.opts.mock().map(str::to_string);
+    let mock_low = st.data_dir.join("mock-locallow");
+    st.jobs.start("sync", &format!("更新{}", g.short), &game.clone(), 0, move |ctx| {
+        let cancel = || ctx.cancelled();
+        let sl = RealSleep(&cancel);
+        let (id, n) = if game == GAME_WUWA {
+            let env = wuwa::WuwaEnv { client: crate::http::client(), sleeper: &sl, base: mock.clone() };
+            wuwa::sync(&store, None, &input, &env, ctx)?
+        } else {
+            let local_low = if mock.is_some() { mock_low } else { user_local_low() };
+            let env = hoyo::HoyoEnv { client: crate::http::client(), sleeper: &sl, base: mock.clone(), local_low };
+            hoyo::sync_new(&store, &game, &input, &env, ctx)?
+        };
+        Ok(json!({"added": n, "accountId": id}))
+    })
+}
+
+/// 明日方舟（國服）：以鷹角帳號 token 加入綁定的角色。
+#[tauri::command]
+pub fn arknights_login(token: String, st: State<AppState>) -> R<u64> {
+    if let Some(m) = st.opts.sim() {
+        return sim_job(&st, m, "login", "加入明日方舟帳號", GAME_ARKNIGHTS, 0);
+    }
+    let store = st.store.clone();
+    let mock = st.opts.mock().map(str::to_string);
+    st.jobs.start("login", "加入明日方舟帳號", GAME_ARKNIGHTS, 0, move |ctx| {
+        ctx.stage("向官方確認帳號…");
+        let cancel = || ctx.cancelled();
+        let sl = RealSleep(&cancel);
+        let ep = match &mock {
+            Some(b) => arknights::AkEndpoints::mock(b),
+            None => arknights::AkEndpoints::official(),
+        };
+        let ids = arknights::login(&store, &token, &ep, &sl)?;
+        Ok(json!({"roles": ids.len(), "accountId": ids[0]}))
+    })
+}
+
+// ───────── 遊戲清單（顯示、順序、偵測） ─────────
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GamesState {
+    /// 全部遊戲（照使用者的順序）
+    order: Vec<String>,
+    /// 側欄與總覽要顯示的
+    visible: Vec<String>,
+    prefs: gameprefs::GamePrefs,
+    detected: std::collections::BTreeMap<String, detect::Detected>,
+    /// 有紀錄的遊戲
+    with_records: Vec<String>,
+}
+
+fn upgraded_user(st: &AppState) -> bool {
+    st.data_dir.join("settings.json").is_file() || st.store.accounts().map(|a| !a.is_empty()).unwrap_or(false)
+}
+
+fn games_state_of(st: &AppState) -> R<GamesState> {
+    let prefs = gameprefs::load_or_init(&st.data_dir, upgraded_user(st));
+    // 測試用的隔離資料夾不偵測這台電腦裝了什麼（截圖不會洩漏）
+    let detected = if st.opts.data_dir.is_some() {
+        Default::default()
+    } else {
+        let mut d = st.detected.lock().unwrap();
+        d.get_or_insert_with(detect::detect_all).clone()
+    };
+    let with: std::collections::BTreeSet<String> = st.store.game_summary()?.into_iter().filter(|(_, accs, _)| *accs > 0).map(|(g, _, _)| g).collect();
+    let det: std::collections::BTreeSet<String> = detected.keys().cloned().collect();
+    Ok(GamesState { order: gameprefs::full_order(&prefs), visible: gameprefs::visible(&prefs, &with, &det), with_records: with.into_iter().collect(), prefs, detected })
+}
+
+#[tauri::command]
+pub async fn games_state(refresh: bool, st: State<'_, AppState>) -> R<GamesState> {
+    if refresh {
+        *st.detected.lock().unwrap() = None;
+    }
+    games_state_of(&st)
+}
+
+#[tauri::command]
+pub fn set_game_prefs(prefs: gameprefs::GamePrefs, st: State<AppState>) -> R<GamesState> {
+    shell::save_json(&st.data_dir.join(gameprefs::FILE), &gameprefs::sanitize(prefs))?;
+    games_state_of(&st)
 }
 
 /// 開啟時自動更新紀錄：這次要更新哪些帳號。每次開啟程式只回傳一次計畫，之後回傳空清單。
@@ -557,6 +671,8 @@ pub async fn pick_file(app: AppHandle, kind: String, st: State<'_, AppState>) ->
     d = match kind.as_str() {
         "uigf" => d.add_filter("UIGF JSON", &["json"]),
         "hoyo" | "go" | "tauri" => d.add_filter("SQLite 資料庫", &["db", "sqlite"]),
+        "nte" => d.add_filter("異環匯出 JSON", &["json"]),
+        "csv" => d.add_filter("本程式匯出的 CSV", &["csv"]),
         "text" => d.add_filter("文字或 JSON", &["csv", "txt", "json"]),
         _ => d,
     };
@@ -594,12 +710,14 @@ pub fn import_file(kind: String, path: Option<String>, st: State<AppState>) -> R
     let title = match kind.as_str() {
         "uigf" => "匯入 UIGF",
         "hoyo" => "匯入 HoYo.Gacha 資料庫",
+        "nte" => "匯入異環紀錄",
         _ => return Err("未知的匯入格式".into()),
     };
     st.jobs.start("import", title, "", 0, move |ctx| {
         ctx.stage("讀取並驗證…");
         let res = match kind.as_str() {
             "uigf" => imports::import_uigf(&store, &PathBuf::from(path.ok_or("請選擇檔案")?))?,
+            "nte" => imports::import_nte(&store, &PathBuf::from(path.ok_or("請選擇檔案")?))?,
             _ => imports::import_hoyo(&store, &path.map(PathBuf::from).unwrap_or_else(imports::default_hoyo_path))?,
         };
         ctx.added(res.added.values().sum());
@@ -624,6 +742,13 @@ pub fn default_hoyo_path(st: State<AppState>) -> Option<String> {
 #[tauri::command]
 pub fn import_silver(uid: String, pool: String, text: String, pages: Option<Value>, st: State<AppState>) -> R<crate::db::ImportResult> {
     silver::import_manual(&st.store, &uid, &pool, &text, pages.as_ref())
+}
+
+/// 匯回本程式匯出的 CSV（備份還原、換電腦）到指定帳號。
+#[tauri::command]
+pub fn import_csv(id: i64, path: String, st: State<AppState>) -> R<crate::db::ImportResult> {
+    let p = check_path(&st, &path)?;
+    imports::import_backup_csv(&st.store, id, &p)
 }
 
 #[tauri::command]

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { api } from "../lib/api";
   import { prefersReduced } from "../lib/motion";
-  import { app, checkUpdate, gameView, saveSettings } from "../lib/state.svelte";
+  import { accountsOf, app, checkUpdate, gameView, go, saveSettings, shownGames } from "../lib/state.svelte";
   import type { ThemePref } from "../lib/types";
   import IconSettings from "../components/IconSettings.svelte";
   import MigrateCard from "../components/MigrateCard.svelte";
@@ -9,7 +9,7 @@
   const THEMES: [ThemePref, string, string][] = [["system", "跟隨系統", "跟著 Windows 的深淺色"], ["light", "淺色", "紙頁"], ["dark", "深色", "夜墨"]];
   const KEYS: [string, string][] = [
     ["Alt + 0", "總覽"],
-    ["Alt + 1～4", "切換遊戲（終末地、絕區零、星穹鐵道、白銀之城）"],
+    ["Alt + 1～9", "切換側欄上的遊戲（照側欄順序）"],
     ["Ctrl + 1～3", "切換分頁（統計、紀錄、更新與匯入）"],
     ["← →", "在分頁或卡池頁籤上切換"],
     ["F5", "更新紀錄（在總覽是全部更新）"],
@@ -20,7 +20,9 @@
     ["Esc", "關閉對話框或出金提示"],
   ];
   let reduced = $state(prefersReduced());
-  const AUTO_GAMES = ["endfield", "zzz", "hsr"];
+  // 可以自動更新的遊戲（白銀之城與只能匯入的除外），只列側欄上的
+  let autoGames = $derived(shownGames().filter((g) => { const v = gameView(g); return v && v.auto !== "never"; }));
+  const firstManual = (g: string) => gameView(g)?.auto === "afterFirstManual" && !accountsOf(g).some((a) => a.lastSync);
   function toggleGame(g: string, on: boolean) {
     const off = new Set(app.settings.autoSyncOff ?? []);
     if (on) off.delete(g);
@@ -55,11 +57,11 @@
     <h2>自動更新</h2>
     <label class="opt"><input type="checkbox" checked={app.settings.autoSync} onchange={(e) => saveSettings({ autoSync: (e.target as HTMLInputElement).checked })} /> 開啟時自動更新紀錄</label>
     <div class="ind games" role="group" aria-label="開啟時自動更新的遊戲">
-      {#each AUTO_GAMES as g (g)}
-        <label class="opt"><input type="checkbox" disabled={!app.settings.autoSync} checked={!(app.settings.autoSyncOff ?? []).includes(g)} onchange={(e) => toggleGame(g, (e.target as HTMLInputElement).checked)} /> {gameView(g)?.name ?? g}</label>
+      {#each autoGames as g (g)}
+        <label class="opt" title={firstManual(g) ? "自己按一次「更新紀錄」成功後才會加入自動更新" : ""}><input type="checkbox" disabled={!app.settings.autoSync} checked={!(app.settings.autoSyncOff ?? []).includes(g)} onchange={(e) => toggleGame(g, (e.target as HTMLInputElement).checked)} /> {gameView(g)?.short ?? g}{#if firstManual(g)}<span class="small faint">（自己更新過一次後才會開始）</span>{/if}</label>
       {/each}
     </div>
-    <p class="small muted ind">只更新已加入、而且還能用的帳號；1 小時內更新過就略過，失敗不會一直重試。白銀之城一鍵讀取不會自動執行。開啟時會連線到這三款遊戲的官方伺服器；官方不允許自動化工具，有帳號被處分的可能，不想承擔就關掉這個選項。</p>
+    <p class="small muted ind">只更新已加入、而且還能用的帳號；1 小時內更新過就略過，失敗不會一直重試。白銀之城一鍵讀取不會自動執行；0.3.0 新加入的遊戲要你自己成功更新過一次才會加入。開啟時會連線到這些遊戲的官方伺服器；官方不允許自動化工具，有帳號被處分的可能，不想承擔就關掉這個選項。側欄上的遊戲、順序與隱藏，到<button class="link" onclick={() => go("#/games")}>遊戲清單</button>調整。</p>
     <label class="opt"><input type="checkbox" checked={app.settings.autoUpdate} onchange={(e) => saveSettings({ autoUpdate: (e.target as HTMLInputElement).checked })} /> 自動檢查程式更新（一天最多一次）</label>
     <p class="small muted ind">目前版本 {app.upd.status?.current ?? app.info?.version}（{app.upd.status?.mode === "installed" ? "安裝版" : "單一執行檔"}）・上次檢查：{when(app.upd.status?.lastCheck ?? 0)}。只向 GitHub 讀取版本資訊，不送出任何紀錄或識別資料；有新版時會在畫面上方提示，按下「更新並重新啟動」才下載。</p>
     <div class="row ind">

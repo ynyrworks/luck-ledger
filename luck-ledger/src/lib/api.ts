@@ -1,7 +1,7 @@
 // 所有後端呼叫都走這裡（Tauri command）。pending 計數供測試截圖判斷「畫面已載入」。
 import { invoke } from "@tauri-apps/api/core";
 import type {
-  AccountStats, AppInfo, Account, AutoItem, Candidate, GameOverview, IconInfo, IconSource, IconStatus, ImportResult, JobState, Preview, RecordRow, Settings, Shot, UpdateAvailable, UpdateStatus,
+  AccountStats, AppInfo, Account, AutoItem, Candidate, GameOverview, GamePrefs, GamesState, IconInfo, IconSource, IconStatus, ImportResult, JobState, Preview, RecordRow, Settings, Shot, UpdateAvailable, UpdateStatus,
 } from "./types";
 
 let pending = 0;
@@ -35,6 +35,11 @@ export const api = {
   endfieldLogin: (provider: string, token: string) => call<number>("endfield_login", { provider, token }),
   endfieldManual: (provider: string, serverId: string, u8Token: string) => call<number>("endfield_manual", { provider, serverId, u8Token }),
   startSync: (id: number, u8Token = "", dataFolder = "") => call<number>("start_sync", { id, u8Token, dataFolder }),
+  /** 還沒有帳號時第一次更新（原神、星鐵、絕區零、鳴潮）；input 是遊戲資料夾或（鳴潮）紀錄網址，空字串表示自動找 */
+  startNewSync: (game: string, input = "") => call<number>("start_new_sync", { game, input }),
+  arknightsLogin: (token: string) => call<number>("arknights_login", { token }),
+  gamesState: (refresh = false) => call<GamesState>("games_state", { refresh }),
+  setGamePrefs: (prefs: GamePrefs) => call<GamesState>("set_game_prefs", { prefs }),
   autoSyncPlan: () => call<AutoItem[]>("auto_sync_plan"),
   updateStatus: () => call<UpdateStatus>("update_status"),
   updateCheck: (manual: boolean) => call<UpdateAvailable | null>("update_check", { manual }),
@@ -44,7 +49,8 @@ export const api = {
   silverOneclick: (pool: string) => call<number>("silver_oneclick", { pool }),
   pickFile: (kind: string) => call<string | null>("pick_file", { kind }),
   readTextFile: (path: string) => call<string>("read_text_file", { path }),
-  importFile: (kind: "uigf" | "hoyo", path: string | null) => call<number>("import_file", { kind, path }),
+  importFile: (kind: "uigf" | "hoyo" | "nte", path: string | null) => call<number>("import_file", { kind, path }),
+  importCsv: (id: number, path: string) => call<ImportResult>("import_csv", { id, path }),
   defaultHoyoPath: () => call<string | null>("default_hoyo_path"),
   importSilver: (uid: string, pool: string, text: string, pages: unknown[] | null) => call<ImportResult>("import_silver", { uid, pool, text, pages }),
   importTauriLegacy: (id: number, path: string) => call<{ added: number }>("import_tauri_legacy", { id, path }),

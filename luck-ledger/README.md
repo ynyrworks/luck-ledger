@@ -35,6 +35,7 @@ Rust（在 `src-tauri/`）：
 cargo test
 cargo clippy --all-targets -- -D warnings
 cargo run --example seed -- <go 版資料庫> <資料夾> [dump.json]   # 用 Go 版資料庫建一份測試資料，並可輸出統計供比對
+cargo run --example demo -- <demo.json> <資料夾>                    # 把新遊戲的假資料寫進測試資料夾（截圖、退版測試用）
 ```
 
 ### 測試用啟動參數
@@ -51,7 +52,7 @@ cargo run --example seed -- <go 版資料庫> <資料夾> [dump.json]   # 用 Go
 | `--size 1366x800` | 初始內部尺寸 |
 | `--shots <json>` | 依序切到各頁截圖後結束。格式 `[{"route":"#/g/hsr/stats","file":"a.png","width":1366,"height":800,"scroll":-1}]`，`scroll` 負數表示捲到底；PNG 存在 json 同資料夾。其他欄位：`theme`（light／dark）、`motion`（false 關動畫）、`from`（先到這頁再切過去）、`burst`／`burstMs`（連拍影格，檢查動畫）、`actions`（截圖前的動作，見 `src/lib/types.ts` 的 `ShotAction`：點擊、輸入、等待、真實按鍵 `press`、模擬減少動態 `reducedMotion`、觸發出金動畫 `reveal`） |
 | `--perf-log <檔案>` | 前端就緒時寫入 `{"readyMs":N}` |
-| `--mock-base http://127.0.0.1:<埠>` | 只在 `--data-dir` 下有效：更新紀錄時終末地與米哈遊的請求都送到這個模擬伺服器，遊戲快取只在資料夾裡找。開啟時自動更新紀錄在 `--data-dir` 下只有加了這個參數（或 `--simulate`）才會執行。測試資料夾可用 `LL_FIXTURE_DIR=<資料夾> cargo test make_autosync_fixture -- --ignored` 產生 |
+| `--mock-base http://127.0.0.1:<埠>` | 只在 `--data-dir` 下有效：更新紀錄時終末地、米哈遊、鳴潮、明日方舟的請求都送到這個模擬伺服器，遊戲快取只在資料夾裡找（原神等讀 LocalLow 的遊戲改看資料夾裡的 `mock-locallow`）。在 `--data-dir` 下也不偵測這台電腦裝了哪些遊戲。開啟時自動更新紀錄在 `--data-dir` 下只有加了這個參數（或 `--simulate`）才會執行。測試資料夾可用 `LL_FIXTURE_DIR=<資料夾> cargo test make_autosync_fixture -- --ignored` 產生 |
 | `--update-test-base http://127.0.0.1:<埠>`、`--update-test-pubkey <檔案>` | 只在 `--data-dir` 下有效：程式更新改讀這個來源的 `latest.json`、用這把測試公鑰驗證。`--data-dir` 下沒有這兩個參數就不檢查更新 |
 | `--update-ready <檔案>` | 程式更新用（由套用更新的背景程序帶入）：畫面就緒時寫入這個檔案 |
 
@@ -85,17 +86,21 @@ src-tauri/src/
   migrate.rs    Go 版／舊 Tauri 版資料庫唯讀匯入
   stats.rs rating.rs trend.rs players.rs up.rs games.rs record.rs   統計與評價（照 Go 版移植）
   endfield.rs   終末地登入與同步
-  hoyo.rs diskcache.rs   絕區零／星穹鐵道同步
+  hoyo.rs diskcache.rs   絕區零／星穹鐵道／原神同步
+  wuwa.rs       鳴潮：從記錄檔或貼上的網址讀紀錄網址、同步
+  arknights.rs  明日方舟（國服）：鷹角通行證登入、尋訪紀錄同步
+  detect.rs     偵測這台電腦裝了哪些遊戲（只查安裝位置，不連線）
+  gameprefs.rs  側欄的遊戲清單（顯示、順序、隱藏，存在 games.json）
   silver.rs     白銀之城匯入、直讀、一鍵讀取
   silver_names.rs 白銀之城物品名稱對照（各語系名稱 → 穩定識別與繁中名）
-  imports.rs    UIGF、HoYo.Gacha、CSV 匯出
+  imports.rs    UIGF、HoYo.Gacha、異環匯出檔、CSV 匯出與匯回
   icons.rs      圖片目錄與下載快取
   jobs.rs       背景工作、進度、取消；寫入紀錄的工作一次只跑一個，程式更新時暫停
   autosync.rs   開啟時自動更新紀錄：決定要更新哪些帳號
   updater.rs    程式更新：檢查、下載、簽章驗證、換檔與失敗回復
   http.rs dpapi.rs
 src/
-  App.svelte    外框與路由（#/、#/g/<遊戲>/<stats|records|data>、#/settings、#/welcome）
+  App.svelte    外框與路由（#/、#/g/<遊戲>/<stats|records|data>、#/settings、#/games）
   app.css       兩套佈景的顏色變數、共用元件樣式、各遊戲底紋
   pages/ components/ charts/
   lib/          state（全域狀態、更新佇列、出金提示）、advice（錯誤的下一步、多久沒更新）、

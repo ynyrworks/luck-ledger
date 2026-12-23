@@ -4,13 +4,16 @@ import { api } from "./api";
 import { nextStep, updatePlan } from "./advice";
 import { setMotionSetting } from "./motion";
 import { applyTheme } from "./theme";
-import type { Account, AppInfo, AutoItem, GameOverview, GameView, IconInfo, IconSource, IconStatus, JobState, RecentGold, Settings, UpdateAvailable, UpdateProgress, UpdateStatus } from "./types";
+import type { Account, AppInfo, AutoItem, GameOverview, GamePrefs, GamesState, GameView, IconInfo, IconSource, IconStatus, JobState, RecentGold, Settings, UpdateAvailable, UpdateProgress, UpdateStatus } from "./types";
 import { pickName } from "./records";
 
 export type Tab = "stats" | "records" | "data";
-export interface Route { page: "overview" | "game" | "settings"; game: string; tab: Tab }
+export interface Route { page: "overview" | "game" | "settings" | "games"; game: string; tab: Tab }
 
-export const GAME_IDS = ["endfield", "zzz", "hsr", "silverpalace"] as const;
+/** 全部支援的遊戲（預設順序，與後端 games::GAME_ORDER 相同） */
+export const GAME_IDS = ["endfield", "zzz", "hsr", "silverpalace", "genshin", "wuwa", "arknights", "nte"] as const;
+/** 0.2.2 以前就有的四款：遊戲清單還沒載入時先顯示這些，升級的使用者畫面不會跳動 */
+const LEGACY = ["endfield", "zzz", "hsr", "silverpalace"];
 
 interface Toast { id: number; text: string; hint: string; kind: "ok" | "err" | "info" }
 export interface Reveal { id: number; game: string; gold: RecentGold }
@@ -24,6 +27,8 @@ export const app = $state({
   info: null as AppInfo | null,
   settings: { animations: true, maskUid: true, onboarded: false, lastAccount: {}, theme: "system", autoIcons: true, autoSync: true, autoSyncOff: [], autoUpdate: true } as Settings,
   accounts: [] as Account[],
+  /** 遊戲清單：顯示哪些、順序、這台電腦偵測到哪些 */
+  games: null as GamesState | null,
   overview: null as GameOverview[] | null,
   overviewError: "",
   jobs: [] as JobState[],
@@ -57,6 +62,7 @@ export const app = $state({
 
 export function parseHash(h: string): Route {
   const parts = h.replace(/^#\/?/, "").split("/").filter(Boolean);
+  if (parts[0] === "games") return { page: "games", game: "", tab: "stats" };
   if (parts[0] === "g" && GAME_IDS.includes(parts[1] as (typeof GAME_IDS)[number])) {
     const tab = (["stats", "records", "data"].includes(parts[2]) ? parts[2] : "stats") as Tab;
     return { page: "game", game: parts[1], tab };
@@ -73,6 +79,24 @@ export function gameView(id: string): GameView | undefined {
   return app.info?.games.find((g) => g.id === id);
 }
 
+/** 只能匯入的遊戲（異環）不提醒「該更新了」：程式沒辦法替使用者更新。 */
+export function staleAware<T extends { level: string }>(game: string, f: T): T {
+  return gameView(game)?.sync === "importOnly" && f.level === "stale" ? { ...f, level: "ok" } : f;
+}
+
+/** 一句話說明這款遊戲怎麼取得紀錄（總覽與「加入遊戲」用） */
+export function howToGet(id: string): string {
+  switch (gameView(id)?.sync) {
+    case "endfieldAccount": return "加入帳號，之後一鍵更新";
+    case "hoyoCache": return "遊戲裡開過紀錄頁後讀取，或匯入 UIGF／HoYo.Gacha";
+    case "wuwaLog": return "讀遊戲記錄檔裡的紀錄網址，或貼上網址";
+    case "arknightsAccount": return "以鷹角網路通行證加入（國服）";
+    case "silverRead": return "在遊戲登入後一鍵讀取";
+    case "importOnly": return "匯入其他工具的匯出檔";
+    default: return "";
+  }
+}
+
 let toastSeq = 0;
 export function toast(text: string, kind: Toast["kind"] = "info", hint = "", ms = 4200) {
   const id = ++toastSeq;
@@ -87,6 +111,50 @@ export async function refreshAccounts() {
   app.accounts = await api.accounts();
 }
 
+/** 側欄與總覽要顯示的遊戲（照使用者排的順序） */
+export function shownGames(): string[] {
+  return app.games?.visible ?? LEGACY;
+}
+
+export async function refreshGames(detect = false) {
+  try {
+    app.games = await api.gamesState(detect);
+  } catch {
+    /* 清單讀不到就維持原樣（預設顯示舊的四款） */
+  }
+}
+
+export async function saveGamePrefs(prefs: GamePrefs) {
+  try {
+    app.games = await api.setGamePrefs(prefs);
+  } catch (e) {
+    toast("遊戲清單沒有存到", "err", (e as Error).message);
+  }
+}
+
+/** 從「加入遊戲」加進側欄（取消隱藏）。 */
+export function addGame(game: string) {
+  const p = app.games?.prefs ?? { order: [], hidden: [], added: [] };
+  return saveGamePrefs({ ...p, hidden: p.hidden.filter((g) => g !== game), added: [...p.added.filter((g) => g !== game), game] });
+}
+
+export function hideGame(game: string) {
+  const p = app.games?.prefs ?? { order: [], hidden: [], added: [] };
+  return saveGamePrefs({ ...p, hidden: [...p.hidden.filter((g) => g !== game), game], added: p.added.filter((g) => g !== game) });
+}
+
+/** 在顯示中的遊戲裡上移或下移一格。 */
+export function moveGame(game: string, d: -1 | 1) {
+  if (!app.games) return;
+  const shown = [...app.games.visible];
+  const i = shown.indexOf(game);
+  const j = i + d;
+  if (i < 0 || j < 0 || j >= shown.length) return;
+  [shown[i], shown[j]] = [shown[j], shown[i]];
+  const rest = app.games.order.filter((g) => !shown.includes(g));
+  return saveGamePrefs({ ...app.games.prefs, order: [...shown, ...rest] });
+}
+
 export async function refreshOverview() {
   try {
     app.overview = await api.overview();
@@ -99,7 +167,7 @@ export async function refreshOverview() {
 /** 資料變了：帳號、總覽與各頁一起重新載入。 */
 export async function bumpData() {
   app.dataVersion++;
-  await Promise.all([refreshAccounts().catch(() => {}), refreshOverview()]);
+  await Promise.all([refreshAccounts().catch(() => {}), refreshOverview(), refreshGames()]);
 }
 
 export function accountsOf(game: string): Account[] {
@@ -320,7 +388,7 @@ export const runningJob = (kind: string, game = "", accountId = 0) =>
 
 // ───────── 更新紀錄 ─────────
 
-/** 更新單一帳號的紀錄（終末地、絕區零、星穹鐵道）。白銀之城不走這裡。 */
+/** 更新單一帳號的紀錄。白銀之城不走這裡。 */
 export async function startUpdate(acc: Account) {
   try {
     await api.startSync(acc.id);
@@ -340,7 +408,7 @@ export async function updateAll(preset?: AutoItem[]) {
   const auto = !!preset;
   const items: UpdateItem[] = preset
     ? preset.map((p) => ({ game: p.game, accountId: p.accountId, status: p.run ? "wait" : "skip", msg: p.reason, added: 0, jobId: 0 }) as UpdateItem)
-    : GAME_IDS.map((g) => {
+    : shownGames().map((g) => {
         const acc = accountsOf(g).find((a) => a.id === currentAccountId(g));
         const plan = updatePlan(g, !!gameView(g)?.canSync, acc);
         return { game: g, accountId: acc?.id ?? 0, status: plan.auto ? "wait" : "skip", msg: plan.reason, added: 0, jobId: 0 } as UpdateItem;

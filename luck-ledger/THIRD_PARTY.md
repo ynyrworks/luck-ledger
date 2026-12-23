@@ -19,6 +19,19 @@
 
 依該腳本依 AGPL-3.0 第 7(b) 條附加的要求，在此保留其著作權聲明並標明出處。本專案沒有照抄該腳本的程式碼，而是以 Rust 重新撰寫，因此屬於修改後的衍生作品，整個專案同樣以 AGPL-3.0-only 釋出原始碼。本專案與 Silver Palace Tools 沒有隸屬關係。
 
+## 0.3.0 新遊戲：參考來源（2026-12-23 讀取）
+
+| 遊戲 | 參考 | 授權 | 怎麼用 |
+|---|---|---|---|
+| 原神 | [HoYo.Gacha](https://github.com/lgou2w/HoYo.Gacha) | MIT 或 Apache-2.0 | 延用上面移植的程式：hk4e 的紀錄端點、遊戲資料夾位置、卡池資料快照（`data/metadata_snapshot.json` 改用其公開服務 `hoyo-gacha-v1.lgou2w.com/GachaMetadata/v2/` 的同一份資料，含原神） |
+| 原神 | [EnkaNetwork/API-docs](https://github.com/EnkaNetwork/API-docs) 的 `store/gi` | 名稱屬遊戲公司 | `data/genshin_items.json`：4★ 以上角色與武器的「名稱 → 物品 ID」，用來補官方紀錄沒有的物品 ID |
+| 鳴潮 | [ningnao/wuthering-waves-gacha-record](https://github.com/ningnao/wuthering-waves-gacha-record)、[GoneTone/wuthering-waves-convene-gacha-analyzer](https://github.com/GoneTone/wuthering-waves-convene-gacha-analyzer) | MIT | 只參考公開行為：記錄檔位置、紀錄網址格式、紀錄 API 的欄位、卡池類型的繁中名稱。程式自己寫 |
+| 鳴潮 | 一份 GPL 授權的 PowerShell 匯入腳本 | GPL | 只看過行為（從記錄檔找網址），沒有使用程式碼 |
+| 明日方舟 | [AceDroidX/arknights-gacha-export](https://github.com/AceDroidX/arknights-gacha-export) 的 API 說明 | 未標示授權 | 只參考公開的 API 行為描述（登入、查卡池、分頁），沒有使用程式碼 |
+| 異環 | [Anong0u0/nte_gacha_exporter](https://github.com/Anong0u0/nte_gacha_exporter) | MIT | 依它公開的匯出格式（`nte-gacha-export` 2.0–2.2）寫讀取器，沒有使用程式碼 |
+
+機率與保底：原神依遊戲內祈願詳情公示、鳴潮依遊戲內喚取說明（經萌娘百科「鳴潮/喚取」轉錄核對）、明日方舟依遊戲內尋訪說明；異環沒有公開機率，不評價。新遊戲沒有「玩家平均」。
+
 ## 名稱對照資料
 
 | 資料 | 來源 | 授權或使用條件 |
@@ -40,12 +53,16 @@ bhaoo/endfield-gacha、Silver Palace Pity、HoYo.Gacha 的介面、常見抽卡�
 | 星穹鐵道 | `raw.githubusercontent.com/Mar-7th/StarRailRes`（資料庫為 AGPL-3.0；只下載圖片與索引） |
 | 絕區零 | `enka.network`（EnkaNetwork API-docs 的 store/zzz 索引）；邦布取自 `raw.githubusercontent.com/Gaiiiaaa-GH/ZZZdle-Assets` |
 | 白銀之城 | `silverpalace.elementagames.com` 官網的公開圖片 |
+| 原神 | `enka.network`（EnkaNetwork API-docs 的 store/gi 索引） |
+| 鳴潮 | `api.encore.moe` 的繁中角色與武器圖鑑，圖片在 `api-v2.encore.moe`（robots.txt 允許；逐張間隔 0.3 秒） |
+| 明日方舟 | 繁中名：`raw.githubusercontent.com/ArknightsAssets/ArknightsGamedata` 的台服 `character_table.json`（約 20 MB，一週最多檢查一次）；頭像：`raw.githubusercontent.com/yuanyan3060/ArknightsGameResource`（AGPL-3.0；只下載圖片） |
+| 異環 | 沒有可靠的公開圖鑑，不下載 |
 
 遊戲圖片的著作權屬於各遊戲公司。README 的示範截圖含遊戲角色圖，版權同樣屬於各遊戲公司。
 
 ## 相依套件
 
-Rust（編進程式）：tauri 2（含 single-instance、dialog、opener 外掛）、rusqlite（內含 SQLite，公有領域）、reqwest、serde、serde_json、chrono、libm、regex、url、percent-encoding、base64、rand、csv、webview2-com、windows、windows-core，以及一鍵讀取用的 p256、sha2、md-5、aes、cbc、aes-gcm、rand_core，程式更新驗證簽章用的 minisign-verify（MIT）。整個相依樹的授權為 MIT、Apache-2.0、BSD-2/3-Clause、Zlib、Unicode-3.0、Unlicense、CC0、BSL-1.0 或 MPL-2.0（cssparser、selectors 等，未標示與次要授權不相容），都可以和 AGPL-3.0 一起散布。webview2-com-sys 會靜態連結微軟 WebView2 SDK 的載入器（WebView2LoaderStatic.lib）。
+Rust（編進程式）：tauri 2（含 single-instance、dialog、opener 外掛）、rusqlite（內含 SQLite，公有領域）、reqwest、serde、serde_json、chrono、libm、regex、url、percent-encoding、base64、rand、csv、webview2-com、windows、windows-core、winreg（MIT，偵測已安裝的遊戲），以及一鍵讀取用的 p256、sha2、md-5、aes、cbc、aes-gcm、rand_core，程式更新驗證簽章用的 minisign-verify（MIT）。整個相依樹的授權為 MIT、Apache-2.0、BSD-2/3-Clause、Zlib、Unicode-3.0、Unlicense、CC0、BSL-1.0 或 MPL-2.0（cssparser、selectors 等，未標示與次要授權不相容），都可以和 AGPL-3.0 一起散布。webview2-com-sys 會靜態連結微軟 WebView2 SDK 的載入器（WebView2LoaderStatic.lib）。
 
 前端（編進程式）：@tauri-apps/api（MIT/Apache-2.0）、svelte（MIT）。建置與測試工具：vite、vitest、typescript、svelte-check、@sveltejs/vite-plugin-svelte、@tsconfig/svelte（皆 MIT 或 Apache-2.0，不隨程式散布）。
 

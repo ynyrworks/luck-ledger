@@ -1,8 +1,8 @@
 // 全域鍵盤操作：
-//   Alt+0 總覽、Alt+1..4 切換遊戲、Ctrl+1..3 切換分頁、F5 更新（總覽是全部更新）、
+//   Alt+0 總覽、Alt+1..9 切換側欄上的遊戲、Ctrl+1..3 切換分頁、F5 更新（總覽是全部更新）、
 //   Ctrl+F 搜尋紀錄、Ctrl+E 匯出 CSV、Ctrl+, 設定、Esc 關閉對話框。
 // 同時擋下 WebView 的重新整理、列印等瀏覽器快捷鍵。
-import { app, go, GAME_IDS } from "./state.svelte";
+import { app, go, shownGames } from "./state.svelte";
 
 export const actions = { sync: () => {}, exportCsv: () => {} } as { sync: () => void; exportCsv: () => void };
 
@@ -35,9 +35,11 @@ export function keys(e: KeyboardEvent) {
     actions.sync();
     return;
   }
-  if (e.altKey && !e.ctrlKey && /^[0-4]$/.test(k)) {
+  if (e.altKey && !e.ctrlKey && /^[0-9]$/.test(k)) {
     e.preventDefault();
-    go(k === "0" ? "#/" : `#/g/${GAME_IDS[Number(k) - 1]}/${app.route.page === "game" ? app.route.tab : "stats"}`);
+    const g = shownGames()[Number(k) - 1];
+    if (k === "0") go("#/");
+    else if (g) go(`#/g/${g}/${app.route.page === "game" ? app.route.tab : "stats"}`);
     return;
   }
   if (e.ctrlKey && !e.altKey && /^[1-3]$/.test(k) && app.route.page === "game") {

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
   import { api } from "./lib/api";
-  import { app, applySettings, autoIcons, autoSyncOnLaunch, initJobs, initUpdater, loadAllIcons, parseHash, refreshAccounts, refreshOverview, toast } from "./lib/state.svelte";
+  import { app, applySettings, autoIcons, autoSyncOnLaunch, initJobs, initUpdater, loadAllIcons, parseHash, refreshAccounts, refreshGames, refreshOverview, toast } from "./lib/state.svelte";
   import UpdateBanner from "./components/UpdateBanner.svelte";
   import Sidebar from "./components/Sidebar.svelte";
   import JobsPanel from "./components/JobsPanel.svelte";
@@ -10,6 +10,7 @@
   import Overview from "./pages/Overview.svelte";
   import Game from "./pages/Game.svelte";
   import SettingsPage from "./pages/Settings.svelte";
+  import GamesPage from "./pages/Games.svelte";
   import { keys } from "./lib/keys";
   import { runShots } from "./lib/shots";
 
@@ -23,6 +24,8 @@
       app.info = await api.appInfo();
       app.settings = app.info.settings;
       applySettings();
+      // 遊戲清單先讀（要在任何設定寫入前判斷是不是從舊版升級）
+      await refreshGames();
       await Promise.all([refreshAccounts(), initJobs(), loadAllIcons(), refreshOverview(), api.iconsSources().then((s) => (app.iconSources = s), () => {})]);
       // 圖片在背景自動補，不擋畫面；沒抓到的先用名稱首字
       autoIcons();
@@ -89,6 +92,8 @@
             <Game game={app.route.game} tab={app.route.tab} />
           {:else if app.route.page === "settings"}
             <SettingsPage />
+          {:else if app.route.page === "games"}
+            <GamesPage />
           {:else}
             <Overview />
           {/if}

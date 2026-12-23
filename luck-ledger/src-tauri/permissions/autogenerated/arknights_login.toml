@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-arknights-login"
+description = "Enables the arknights_login command without any pre-configured scope."
+commands.allow = ["arknights_login"]
+
+[[permission]]
+identifier = "deny-arknights-login"
+description = "Denies the arknights_login command without any pre-configured scope."
+commands.deny = ["arknights_login"]

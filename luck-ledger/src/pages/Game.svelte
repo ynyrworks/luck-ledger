@@ -3,7 +3,7 @@
   import { api } from "../lib/api";
   import { freshness, updatePlan } from "../lib/advice";
   import { actions } from "../lib/keys";
-  import { accountsOf, app, clearResult, currentAccountId, gameView, go, runningJob, selectAccount, startUpdate, toast, type Tab } from "../lib/state.svelte";
+  import { accountsOf, app, clearResult, currentAccountId, gameView, go, runningJob, selectAccount, staleAware, startUpdate, toast, type Tab } from "../lib/state.svelte";
   import { fmtInt, maskUid, serverLabel } from "../lib/format";
   import Stats from "./Stats.svelte";
   import Records from "./Records.svelte";
@@ -17,7 +17,7 @@
   let busy = $derived(!!runningJob("sync", game, accId) || !!runningJob("silver", game));
   let plan = $derived(updatePlan(game, !!gv?.canSync, acc));
   let latestMs = $derived(app.overview?.find((g) => g.game === game)?.accounts.find((a) => a.account.id === accId)?.latestMs ?? 0);
-  let fresh = $derived(acc ? freshness(acc.lastSync, latestMs, app.now) : null);
+  let fresh = $derived(acc ? staleAware(game, freshness(acc.lastSync, latestMs, app.now)) : null);
   let res = $derived(app.lastResult[game]);
 
   function update() {
@@ -27,7 +27,7 @@
     }
     // 白銀之城一律到該頁自己按；其他情況（沒有帳號、沒有保存登入）也是到那裡處理
     go(`#/g/${game}/data`);
-    if (acc && game !== "silverpalace") toast("要先重新登入才能更新", "info", plan.reason);
+    if (acc && game !== "silverpalace" && gv?.sync !== "importOnly") toast("要先重新登入才能更新", "info", plan.reason);
   }
 
   async function exportCsv() {
@@ -84,7 +84,7 @@
         <button onclick={exportCsv} title="匯出 CSV（Ctrl+E）">匯出 CSV</button>
       {/if}
       <button class="primary" onclick={update} disabled={busy} title={plan.auto ? "更新紀錄（F5）" : game === "silverpalace" ? "到「更新與匯入」自己按一鍵讀取" : plan.reason}>
-        {busy ? "更新中…" : plan.auto ? "更新紀錄" : game === "silverpalace" ? "去讀取紀錄" : acc ? "重新登入" : "開始"}
+        {busy ? "更新中…" : plan.auto ? "更新紀錄" : game === "silverpalace" ? "去讀取紀錄" : gv?.sync === "importOnly" ? "匯入紀錄" : acc ? "重新登入" : "開始"}
       </button>
     </div>
   </header>

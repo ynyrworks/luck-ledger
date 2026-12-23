@@ -66,10 +66,13 @@
   let manToken = $state("");
   const LOGIN = { gryphline: "https://user.gryphline.com/", hypergryph: "https://user.hypergryph.com/" } as Record<string, string>;
   const TOKEN = { gryphline: "https://web-api.gryphline.com/cookie_store/account_token", hypergryph: "https://web-api.hypergryph.com/account/info/hg" } as Record<string, string>;
-  let needLogin = $derived(game === "endfield" && (!account || !account.hasToken));
+  let hasLogin = $derived(game === "endfield" || game === "arknights");
+  let loginProvider = $derived(game === "arknights" ? "hypergryph" : provider);
+  let needLogin = $derived((game === "endfield" || game === "arknights") && (!account || !account.hasToken));
   async function login() {
     try {
-      await api.endfieldLogin(provider, accToken);
+      if (game === "arknights") await api.arknightsLogin(accToken);
+      else await api.endfieldLogin(provider, accToken);
       accToken = "";
     } catch (e) {
       fail("沒辦法加入帳號", e, "login");
@@ -96,19 +99,51 @@
     }
   }
 
-  // ── 絕區零、星穹鐵道 ──
+  // ── 原神、絕區零、星穹鐵道、鳴潮：讀遊戲快取或記錄檔 ──
   let dataFolder = $state("");
   let hoyoDefault = $state<string | null>(null);
+  let detectedPath = $derived(app.games?.detected[game]?.path ?? "");
+  let newBusy = $derived(!!runningJob("sync", game, 0));
+  /** 有帳號：照常更新（有填資料夾或網址就帶上）；沒有帳號：第一次更新，依官方回傳的 UID 建立帳號。 */
   async function hoyoSync() {
-    if (!account) return;
-    if (!dataFolder.trim()) return startUpdate(account);
+    const input = dataFolder.trim();
     try {
-      await api.startSync(account.id, "", dataFolder.trim());
+      if (account) {
+        if (!input) return startUpdate(account);
+        await api.startSync(account.id, "", input);
+      } else {
+        await api.startNewSync(game, input || (game === "wuwa" ? detectedPath : ""));
+      }
     } catch (e) {
       fail("沒辦法開始更新", e);
     }
   }
-  async function importFile(kind: "uigf" | "hoyo", useDefault = false) {
+  async function pickFolder() {
+    const p = await api.pickFile("folder").catch(() => null);
+    if (p) dataFolder = p;
+  }
+  const RECORD_PAGE: Record<string, string> = { hsr: "躍遷畫面裡的紀錄", zzz: "調頻畫面裡的紀錄", genshin: "祈願畫面裡的「歷史記錄」", wuwa: "喚取畫面裡的「喚取紀錄」" };
+  const FOLDER_EG: Record<string, string> = {
+    hsr: "例如 D:\\Star Rail\\Game\\StarRail_Data",
+    zzz: "例如 D:\\ZenlessZoneZero Game\\ZenlessZoneZero_Data",
+    genshin: "例如 D:\\Genshin Impact\\Genshin Impact Game\\GenshinImpact_Data",
+    wuwa: "例如 D:\\Wuthering Waves，或貼上 https://aki-gm-resources… 開頭的紀錄網址",
+  };
+
+  // ── 本程式匯出的 CSV（備份還原、換電腦） ──
+  async function importCsv() {
+    if (!account) return;
+    const p = await api.pickFile("csv").catch(() => null);
+    if (!p) return;
+    try {
+      const r = await api.importCsv(account.id, p);
+      toast("CSV 匯入完成", "ok", summary(r));
+      await bumpData();
+    } catch (e) {
+      fail("CSV 沒有匯入", e, "import");
+    }
+  }
+  async function importFile(kind: "uigf" | "hoyo" | "nte", useDefault = false) {
     const p: string | null = useDefault ? hoyoDefault : await api.pickFile(kind).catch(() => null);
     if (!p) return;
     try {
@@ -185,10 +220,10 @@
   }
 
   onMount(() => {
-    if (game === "zzz" || game === "hsr") api.defaultHoyoPath().then((p) => (hoyoDefault = p)).catch(() => {});
+    if (gv?.imports.includes("hoyo")) api.defaultHoyoPath().then((p) => (hoyoDefault = p)).catch(() => {});
     return onJobDone((j) => {
       if (j.kind === "silver" && j.result && typeof j.result === "object") silverDetails = ((j.result as { details?: string[] }).details ?? []);
-      if ((j.kind === "login" || j.kind === "manual") && !j.error) {
+      if ((j.kind === "login" || j.kind === "manual" || j.kind === "sync") && !j.error && j.game === game) {
         const id = (j.result as { accountId?: number })?.accountId;
         if (id) selectAccount(game, id);
       }
@@ -216,30 +251,70 @@
         {@render loginSteps()}
       {/if}
     </section>
-  {:else if game === "zzz" || game === "hsr"}
+  {:else if gv?.sync === "hoyoCache" || gv?.sync === "wuwaLog"}
     <section class="card main" aria-label="更新紀錄">
-      {#if account}
+      <div class="hero">
+        <div>
+          <h2>{account ? "更新紀錄" : "第一次更新"}</h2>
+          <ol class="plain">
+            <li>先在遊戲裡開一次抽卡紀錄頁（{RECORD_PAGE[game] ?? "抽卡紀錄"}）。</li>
+            <li>回來按「{account ? "更新紀錄" : "讀取紀錄"}」。只會新增，不會改動已有的資料。{#if !account}讀到後會依官方回傳的 UID 建立帳號。{/if}</li>
+          </ol>
+          {#if account}
+            <p class="small muted">{who(account)}・{account.lastSync ? `上次更新 ${fmtTs(account.lastSync)}` : "還沒更新過"}</p>
+          {:else if detectedPath}
+            <p class="small muted">在這台電腦找到遊戲：<code>{detectedPath}</code></p>
+          {/if}
+        </div>
+        <button class="primary big" onclick={hoyoSync} disabled={syncing || newBusy}>{syncing || newBusy ? "讀取中…" : account ? "更新紀錄" : "讀取紀錄"}</button>
+      </div>
+      <details class="fold" open={!account && game === "wuwa" && !detectedPath}>
+        <summary>{game === "wuwa" ? "找不到遊戲？指定遊戲資料夾或貼上紀錄網址" : "找不到遊戲？指定遊戲資料夾"}</summary>
+        <p class="small muted">平常不用填，程式會自己找。找不到時，把遊戲的資料夾{game === "wuwa" ? "（或紀錄網址）" : ""}填在這裡再按上面的按鈕。</p>
+        <div class="row">
+          <input class="grow" bind:value={dataFolder} placeholder={FOLDER_EG[game] ?? ""} aria-label="遊戲資料夾" spellcheck="false" />
+          <button onclick={pickFolder}>選擇資料夾…</button>
+        </div>
+      </details>
+      {#if game === "wuwa"}
+        <div class="note small">
+          <p><b>怎麼取得：</b>程式讀遊戲記錄檔（Client.log）裡的喚取紀錄網址，就是遊戲內紀錄頁用的那一個，再向官方紀錄伺服器（gmserver-api.aki-game2.com／.net）讀取。網址大約 1 小時內有效，程式不保存。記錄檔如果是加密格式就讀不到，請改用貼上網址。</p>
+          <p><b>帳號風險：</b>只讀取官方紀錄頁本來就會讀的資料，不改動遊戲、不讀記憶體；但這不是官方提供的功能，官方仍可能限制。</p>
+        </div>
+      {/if}
+      {#if gv?.retention}<p class="small faint">官方只保留{gv.retention}的紀錄，記得定期更新。</p>{/if}
+    </section>
+  {:else if game === "arknights"}
+    <section class="card main" aria-label="更新紀錄">
+      {#if !needLogin && account}
         <div class="hero">
           <div>
             <h2>更新紀錄</h2>
-            <ol class="plain">
-              <li>先在遊戲裡開一次抽卡紀錄頁（{game === "hsr" ? "躍遷" : "調頻"}畫面裡的紀錄）。</li>
-              <li>回來按「更新紀錄」。只會新增，不會改動已有的資料。</li>
-            </ol>
+            <p class="muted">按一下就會向官網讀取新的尋訪紀錄，只會新增，不會改動已有的資料。</p>
             <p class="small muted">{who(account)}・{account.lastSync ? `上次更新 ${fmtTs(account.lastSync)}` : "還沒更新過"}</p>
           </div>
-          <button class="primary big" onclick={hoyoSync} disabled={syncing}>{syncing ? "更新中…" : "更新紀錄"}</button>
+          <button class="primary big" onclick={() => startUpdate(account)} disabled={syncing}>{syncing ? "更新中…" : "更新紀錄"}</button>
         </div>
-        <details class="fold">
-          <summary>找不到遊戲？指定遊戲資料夾</summary>
-          <p class="small muted">平常不用填，程式會自己找。找不到時，把遊戲的資料夾貼在這裡再按上面的「更新紀錄」。</p>
-          <input class="wide" bind:value={dataFolder} placeholder={game === "hsr" ? "例如 D:\\Star Rail\\Game\\StarRail_Data" : "例如 D:\\ZenlessZoneZero Game\\ZenlessZoneZero_Data"} aria-label="遊戲資料夾" spellcheck="false" />
-        </details>
       {:else}
-        <h2>先匯入一次紀錄</h2>
-        <p class="muted">匯入既有的紀錄檔來建立帳號；之後只要在遊戲開過紀錄頁，回來按「更新紀錄」就行。</p>
-        {@render hoyoImport(true)}
+        <h2>{account ? "重新登入後才能更新" : "加入帳號"}</h2>
+        <p class="muted">目前只支援國服（官服）。做一次就好，之後只要按「更新紀錄」。</p>
+        {@render loginSteps()}
       {/if}
+      {#if gv?.retention}<p class="small faint">官方只保留{gv.retention}的紀錄，記得定期更新。</p>{/if}
+    </section>
+  {:else if gv?.sync === "importOnly"}
+    <section class="card main" aria-label="匯入紀錄">
+      <div class="hero">
+        <div>
+          <h2>匯入紀錄檔</h2>
+          {#if game === "nte"}
+            <p class="muted">用 NTE Gacha Exporter 匯出的 JSON（history.json）匯入，重複的自動略過。</p>
+            <p class="small muted">異環沒有可以從本機讀取的紀錄網址，現有工具都要擷取遊戲封包；本程式不擷取封包，所以只做匯入。匯出檔沒有 UID，紀錄會放在同一個「匯入」帳號。</p>
+          {/if}
+        </div>
+        <button class="primary big" onclick={() => importFile("nte")}>選擇檔案…</button>
+      </div>
+      <p class="small faint">這款遊戲沒有公開的機率與保底資料可以核對，只顯示次數，不給運氣評價。</p>
     </section>
   {:else if game === "silverpalace"}
     <section class="card main" aria-label="讀取官方紀錄">
@@ -274,10 +349,10 @@
       {#if accs.length}<label class="small"><input type="checkbox" bind:checked={showIds} /> 顯示完整 ID</label>{/if}
     </div>
     {#if !accs.length}
-      <p class="muted small">還沒有{gv?.short}帳號。{game === "silverpalace" ? "讀取或匯入後會自動建立。" : game === "endfield" ? "照上面的步驟加入。" : "匯入紀錄後會自動建立。"}</p>
+      <p class="muted small">還沒有{gv?.short}帳號。{game === "silverpalace" ? "讀取或匯入後會自動建立。" : hasLogin ? "照上面的步驟加入。" : gv?.sync === "importOnly" ? "匯入紀錄後會自動建立。" : "第一次讀取或匯入紀錄後會自動建立。"}</p>
     {:else}
       <table>
-        <thead><tr><th>名稱</th><th>ID</th><th>伺服器</th><th>筆數</th><th>上次更新</th>{#if game === "endfield"}<th>保存的登入</th>{/if}<th><span class="sr">操作</span></th></tr></thead>
+        <thead><tr><th>名稱</th><th>ID</th><th>伺服器</th><th>筆數</th><th>上次更新</th>{#if hasLogin}<th>保存的登入</th>{/if}<th><span class="sr">操作</span></th></tr></thead>
         <tbody>
           {#each accs as a (a.id)}
             <tr class={{ cur: a.id === account?.id }}>
@@ -286,7 +361,7 @@
               <td>{serverLabel(a)}</td>
               <td class="num">{fmtInt(a.pullCount)}</td>
               <td class="small">{a.lastSync ? fmtTs(a.lastSync) : "—"}</td>
-              {#if game === "endfield"}<td class="small">{a.hasToken ? "有" : "沒有"}</td>{/if}
+              {#if hasLogin}<td class="small">{a.hasToken ? "有" : "沒有"}</td>{/if}
               <td class="acts">
                 {#if a.id !== account?.id}<button class="ghost small" onclick={() => selectAccount(game, a.id)}>切換</button>{/if}
                 <button class="ghost small" onclick={() => { renaming = a; renameText = a.nickname; renameOpen = true; }}>改名</button>
@@ -331,17 +406,24 @@
         <summary>搬入舊版程式（單檔版）的紀錄</summary>
         <MigrateCard compact />
       </details>
-    {:else if game === "zzz" || game === "hsr"}
-      {#if account}
+    {:else if game === "arknights"}
+      {#if !needLogin}
         <details class="fold">
-          <summary>匯入紀錄檔（HoYo.Gacha、UIGF）</summary>
-          {@render hoyoImport(false)}
+          <summary>加入另一個帳號，或重新登入</summary>
+          {@render loginSteps()}
         </details>
       {/if}
-      <details class="fold">
-        <summary>搬入舊版程式（單檔版）的紀錄</summary>
-        <MigrateCard compact />
+    {:else if gv?.imports.includes("hoyo")}
+      <details class="fold" open={!account}>
+        <summary>匯入紀錄檔（HoYo.Gacha、UIGF）</summary>
+        {@render hoyoImport(false)}
       </details>
+      {#if game === "zzz" || game === "hsr"}
+        <details class="fold">
+          <summary>搬入舊版程式（單檔版）的紀錄</summary>
+          <MigrateCard compact />
+        </details>
+      {/if}
     {:else if game === "silverpalace"}
       <details class="fold">
         <summary>手動貼上入口字串</summary>
@@ -383,6 +465,14 @@
         <MigrateCard compact />
       </details>
     {/if}
+    {#if gv?.imports.includes("csv")}
+      <details class="fold">
+        <summary>匯回本程式匯出的 CSV（備份還原、換電腦）</summary>
+        <p class="small muted">選 0.3.0 以後在「匯出 CSV」存下的檔案，會匯入到目前選的帳號，重複的自動略過。</p>
+        <button onclick={importCsv} disabled={!account}>選擇 CSV…</button>
+        {#if !account}<span class="small muted">要先有帳號。</span>{/if}
+      </details>
+    {/if}
   </section>
 
   <p class="small muted foot">
@@ -392,17 +482,19 @@
 </div>
 
 {#snippet loginSteps()}
-  <div class="row">
-    <label>伺服器
-      <select bind:value={provider}>
-        <option value="gryphline">國際服（亞服／歐美服）</option>
-        <option value="hypergryph">國服（官服／B 服）</option>
-      </select>
-    </label>
-  </div>
+  {#if game === "endfield"}
+    <div class="row">
+      <label>伺服器
+        <select bind:value={provider}>
+          <option value="gryphline">國際服（亞服／歐美服）</option>
+          <option value="hypergryph">國服（官服／B 服）</option>
+        </select>
+      </label>
+    </div>
+  {/if}
   <ol class="steps">
-    <li><button onclick={() => api.openExternal(LOGIN[provider])}>開啟登入頁</button><span>在瀏覽器登入你的帳號。</span></li>
-    <li><button onclick={() => api.openExternal(TOKEN[provider])}>開啟憑證頁</button><span>會看到一小段文字，全部複製。</span></li>
+    <li><button onclick={() => api.openExternal(LOGIN[loginProvider])}>開啟登入頁</button><span>在瀏覽器登入你的{game === "arknights" ? "鷹角網路通行證" : "帳號"}。</span></li>
+    <li><button onclick={() => api.openExternal(TOKEN[loginProvider])}>開啟憑證頁</button><span>會看到一小段文字，全部複製。</span></li>
     <li class="col">
       <span>貼到這裡，按「加入」。</span>
       <textarea bind:value={accToken} aria-label="貼上憑證頁的整段文字" placeholder="把憑證頁的整段文字貼在這裡" spellcheck="false"></textarea>
@@ -410,6 +502,9 @@
   </ol>
   <div class="row"><button class="primary" onclick={login} disabled={!accToken.trim() || !!runningJob("login")}>{runningJob("login") ? "加入中…" : "加入"}</button></div>
   <p class="note danger">這段文字（帳號 token）等同登入憑證，不要給任何人。本程式只在這台電腦用它換取抽卡紀錄的授權，並用 Windows 的加密（DPAPI）保存在本機。擔心外洩時，到官方使用者中心登出所有裝置就會失效。</p>
+  {#if game === "arknights"}
+    <p class="small muted">連線：as.hypergryph.com（換取授權）、binding-api-account-prod.hypergryph.com（查綁定的角色）、ak.hypergryph.com（讀尋訪紀錄，每頁之間會稍等）。這不是官方提供的工具，官方仍可能限制，有帳號風險。做法參考 AceDroidX/arknights-gacha-export 公開的 API 說明，只參考行為、沒有使用其程式碼。</p>
+  {/if}
 {/snippet}
 
 {#snippet hoyoImport(primary: boolean)}

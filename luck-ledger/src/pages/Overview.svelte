@@ -2,7 +2,7 @@
   // 總覽：一眼回答四件事──離保底多近、最近出了什麼、運氣如何、哪款該更新紀錄。
   import { ago, freshness, tsToMs, updatePlan } from "../lib/advice";
   import { actions } from "../lib/keys";
-  import { app, cancelUpdate, clearResult, displayName, gameView, go, refreshOverview, runningJob, selectAccount, startUpdate, updateAll } from "../lib/state.svelte";
+  import { app, cancelUpdate, clearResult, displayName, gameView, go, howToGet, refreshOverview, runningJob, selectAccount, shownGames, staleAware, startUpdate, updateAll, GAME_IDS } from "../lib/state.svelte";
   import { fmtInt, maskUid, tierLabel } from "../lib/format";
   import type { AccountSummary, GameOverview, PoolBrief } from "../lib/types";
   import Avatar from "../charts/Avatar.svelte";
@@ -10,7 +10,12 @@
   import CountUp from "../components/CountUp.svelte";
   import MigrateCard from "../components/MigrateCard.svelte";
 
-  let data = $derived(app.overview);
+  // 只顯示側欄上的遊戲，照使用者排的順序
+  let data = $derived.by(() => {
+    if (!app.overview) return null;
+    const by = new Map(app.overview.map((g) => [g.game, g]));
+    return shownGames().map((id) => by.get(id) ?? { game: id, accounts: [], records: 0 });
+  });
   let hasAny = $derived(!!data?.some((g) => g.accounts.length));
   let totals = $derived(data ? data.reduce((a, g) => ({ records: a.records + g.records, accounts: a.accounts + g.accounts.length }), { records: 0, accounts: 0 }) : null);
 
@@ -28,13 +33,7 @@
 
   let autoGames = $derived((data ?? []).filter((g) => updatePlan(g.game, !!gameView(g.game)?.canSync, primary(g)?.account).auto).map((g) => g.game));
   let autoQueue = $derived(app.update.items.filter((i) => i.status !== "skip" || i.msg === "已在手動更新"));
-  let staleGames = $derived((data ?? []).filter((g) => { const p = primary(g); return p && freshness(p.account.lastSync, p.latestMs, app.now).level === "stale"; }).map((g) => g.game));
-  const HOW: Record<string, string> = {
-    endfield: "加入帳號，之後一鍵更新",
-    zzz: "匯入紀錄檔，之後從遊戲更新",
-    hsr: "匯入紀錄檔，之後從遊戲更新",
-    silverpalace: "在遊戲登入後一鍵讀取",
-  };
+  let staleGames = $derived((data ?? []).filter((g) => { const p = primary(g); return p && staleAware(g.game, freshness(p.account.lastSync, p.latestMs, app.now)).level === "stale"; }).map((g) => g.game));
   const short = (g: string) => gameView(g)?.short ?? g;
 
   /** 保底還差幾抽；沒有固定保底回傳 -1 */
@@ -100,12 +99,17 @@
     <section class="card" aria-label="挑一款遊戲開始">
       <h2>或挑一款遊戲開始</h2>
       <div class="games">
-        {#each data as g (g.game)}
+        <!-- 側欄上還沒有遊戲（全新安裝、也沒偵測到）時列出全部 -->
+        {#each data.length ? data : GAME_IDS.map((game) => ({ game })) as g (g.game)}
           <button class="g" style:--gc={`var(--g-${g.game})`} onclick={() => go(`#/g/${g.game}/data`)}>
             <b>{gameView(g.game)?.name}</b>
-            <span class="small muted">{HOW[g.game]}</span>
+            <span class="small muted">{howToGet(g.game)}</span>
           </button>
         {/each}
+        <button class="g more" onclick={() => go("#/games")}>
+          <b>加入其他遊戲</b>
+          <span class="small muted">列出所有支援的遊戲</span>
+        </button>
       </div>
       <p class="small muted">角色圖片會在有紀錄之後自動在背景補上，不用另外設定。</p>
     </section>
@@ -143,7 +147,7 @@
         <div class="gh">
           <a class="title" href={`#/g/${g.game}/stats`}><span class="badge" aria-hidden="true">{gv?.short.slice(0, 1)}</span><h2>{gv?.name ?? g.game}</h2></a>
           {#if s}
-            {const f = $derived(freshness(s.account.lastSync, s.latestMs, app.now))}
+            {const f = $derived(staleAware(g.game, freshness(s.account.lastSync, s.latestMs, app.now)))}
             <div class="fresh">
               <span class={["small", f.level === "stale" ? "warn-t" : "muted"]}>{f.level === "stale" ? `${f.text}，該更新了` : f.text}</span>
               {#if plan.auto}
@@ -151,7 +155,7 @@
               {:else if g.game === "silverpalace"}
                 <button class="mini" onclick={() => go(`#/g/${g.game}/data`)} title="白銀之城要自己按「一鍵讀取」，不會自動執行">去讀取</button>
               {:else}
-                <button class="mini" onclick={() => go(`#/g/${g.game}/data`)} title={plan.reason}>{g.game === "endfield" ? "去登入" : "去設定"}</button>
+                <button class="mini" onclick={() => go(`#/g/${g.game}/data`)} title={plan.reason}>{g.game === "endfield" || g.game === "arknights" ? "去登入" : gv?.sync === "importOnly" ? "去匯入" : "去設定"}</button>
               {/if}
             </div>
           {/if}
@@ -159,7 +163,7 @@
 
         {#if !s}
           <div class="none">
-            <p class="muted small">{g.game === "endfield" ? "加入帳號後就能一鍵更新。" : g.game === "silverpalace" ? "在遊戲登入後，按一鍵讀取就能取得紀錄。" : "先匯入既有紀錄，之後就能從遊戲直接更新。"}</p>
+            <p class="muted small">{howToGet(g.game)}。</p>
             <button onclick={() => go(`#/g/${g.game}/data`)}>開始</button>
           </div>
         {:else}
@@ -218,6 +222,7 @@
   .hello { padding: 26px 20px 22px; margin-bottom: var(--gap); }
   .start { display: grid; gap: var(--gap); max-width: 900px; margin: 0 auto; }
   .games { display: grid; grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); gap: 10px; margin: 10px 0; }
+  .g.more { border-left-style: dashed; border-left-color: var(--line-strong); }
   .g { display: grid; gap: 4px; text-align: left; white-space: normal; border-left: 4px solid var(--gc); padding: 12px; background: var(--panel2); }
   .recent { margin-bottom: var(--gap); padding: 12px 16px 8px; }
   /* 只顯示一列放得下的數量：多出來的會排到高度為 0 的第二列而被隱藏 */

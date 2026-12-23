@@ -10,7 +10,7 @@
 //!   - 絕區零：EnkaNetwork/API-docs store/zzz 與 enka.network/ui/zzz；邦布取自 Gaiiiaaa-GH/ZZZdle-Assets
 //!   - 白銀之城：官網角色介紹頁頭像（2026-12-22 核對的網址快照）
 
-use crate::games::{GAME_ENDFIELD, GAME_HSR, GAME_SILVER, GAME_ZZZ};
+use crate::games::{GAME_ARKNIGHTS, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_SILVER, GAME_WUWA, GAME_ZZZ};
 use crate::jobs::Reporter;
 use regex::Regex;
 use serde::{Deserialize, Serialize};
@@ -27,9 +27,13 @@ const ENKA_STORE: &str = "https://raw.githubusercontent.com/EnkaNetwork/API-docs
 const ENKA_UI: &str = "https://enka.network";
 const ZZZDLE: &str = "https://raw.githubusercontent.com/Gaiiiaaa-GH/ZZZdle-Assets/master/bangboo/";
 const SILVER_NUXT: &str = "https://silverpalace.elementagames.com/_nuxt/";
+const ENKA_GI: &str = "https://raw.githubusercontent.com/EnkaNetwork/API-docs/master/store/gi/";
+const ENCORE: &str = "https://api.encore.moe/";
+const AK_TW: &str = "https://raw.githubusercontent.com/ArknightsAssets/ArknightsGamedata/master/tw/gamedata/excel/";
+const AK_AVATAR: &str = "https://raw.githubusercontent.com/yuanyan3060/ArknightsGameResource/main/avatar/";
 
 /// 允許下載的主機（同時列在 THIRD_PARTY.md）。
-pub const ALLOWED_HOSTS: [&str; 3] = ["raw.githubusercontent.com", "enka.network", "silverpalace.elementagames.com"];
+pub const ALLOWED_HOSTS: [&str; 5] = ["raw.githubusercontent.com", "enka.network", "silverpalace.elementagames.com", "api.encore.moe", "api-v2.encore.moe"];
 
 #[derive(Serialize, Deserialize, Clone, Debug, Default)]
 pub struct IconEntry {
@@ -48,14 +52,26 @@ pub struct Source {
     pub home: &'static str,
     pub note: &'static str,
     pub gap: Duration,
+    /// 圖鑑多久重新檢查一次（資料表很大的來源拉長，避免每天重抓）
+    pub refresh_days: i64,
 }
 
 pub fn source(game: &str) -> Option<Source> {
     Some(match game {
-        GAME_ENDFIELD => Source { game: GAME_ENDFIELD, name: "bhaoo/ArkMetaData", home: "https://github.com/bhaoo/ArkMetaData", note: "", gap: Duration::ZERO },
-        GAME_HSR => Source { game: GAME_HSR, name: "Mar-7th/StarRailRes", home: "https://github.com/Mar-7th/StarRailRes", note: "AGPL-3.0 資料庫，只下載圖片與索引", gap: Duration::ZERO },
-        GAME_ZZZ => Source { game: GAME_ZZZ, name: "EnkaNetwork API-docs（store/zzz）", home: "https://github.com/EnkaNetwork/API-docs", note: "邦布取自 Gaiiiaaa-GH/ZZZdle-Assets，以物品 ID 對應", gap: Duration::ZERO },
-        GAME_SILVER => Source { game: GAME_SILVER, name: "白銀之城官網角色介紹", home: "https://silverpalace.elementagames.com/zh-tw/roles", note: "只有官網列出的角色，不含偵探與獨白；官網改版後網址可能失效", gap: Duration::from_millis(600) },
+        GAME_ENDFIELD => Source { game: GAME_ENDFIELD, name: "bhaoo/ArkMetaData", home: "https://github.com/bhaoo/ArkMetaData", note: "", gap: Duration::ZERO, refresh_days: 1 },
+        GAME_HSR => Source { game: GAME_HSR, name: "Mar-7th/StarRailRes", home: "https://github.com/Mar-7th/StarRailRes", note: "AGPL-3.0 資料庫，只下載圖片與索引", gap: Duration::ZERO, refresh_days: 1 },
+        GAME_ZZZ => Source { game: GAME_ZZZ, name: "EnkaNetwork API-docs（store/zzz）", home: "https://github.com/EnkaNetwork/API-docs", note: "邦布取自 Gaiiiaaa-GH/ZZZdle-Assets，以物品 ID 對應", gap: Duration::ZERO, refresh_days: 1 },
+        GAME_SILVER => Source { game: GAME_SILVER, name: "白銀之城官網角色介紹", home: "https://silverpalace.elementagames.com/zh-tw/roles", note: "只有官網列出的角色，不含偵探與獨白；官網改版後網址可能失效", gap: Duration::from_millis(600), refresh_days: 1 },
+        GAME_GENSHIN => Source { game: GAME_GENSHIN, name: "EnkaNetwork API-docs（store/gi）", home: "https://github.com/EnkaNetwork/API-docs", note: "角色與 4★ 以上武器；圖片在 enka.network", gap: Duration::ZERO, refresh_days: 1 },
+        GAME_WUWA => Source { game: GAME_WUWA, name: "Encore（api.encore.moe）", home: "https://encore.moe", note: "繁中角色與武器圖鑑；逐張慢慢下載", gap: Duration::from_millis(300), refresh_days: 1 },
+        GAME_ARKNIGHTS => Source {
+            game: GAME_ARKNIGHTS,
+            name: "ArknightsAssets/ArknightsGamedata（台服資料表）＋ yuanyan3060/ArknightsGameResource（頭像）",
+            home: "https://github.com/ArknightsAssets/ArknightsGamedata",
+            note: "繁中名取自台服資料表（約 20 MB，一週檢查一次）；台服還沒有的幹員保留國服名稱、沒有頭像",
+            gap: Duration::ZERO,
+            refresh_days: 7,
+        },
         _ => return None,
     })
 }
@@ -214,8 +230,109 @@ fn fetch_silver() -> Vec<IconEntry> {
         .collect()
 }
 
+fn fetch_genshin(get: Get) -> Result<Vec<IconEntry>, String> {
+    let locs = json(get, &format!("{ENKA_GI}locs.json"), "原神文字表")?;
+    let loc = |hash: &Value| -> Vec<String> {
+        let k = match hash {
+            Value::Number(n) => n.to_string(),
+            Value::String(s) => s.clone(),
+            _ => return vec![],
+        };
+        let mut v: Vec<String> = ["zh-tw", "zh-cn", "en"].iter().map(|l| s(&locs[*l][&k])).filter(|n| !n.is_empty()).collect();
+        v.dedup();
+        v
+    };
+    let mut out = vec![];
+    let av = json(get, &format!("{ENKA_GI}avatars.json"), "原神角色表")?;
+    for (id, a) in av.as_object().ok_or("原神角色表格式不符")? {
+        // 主角與造型（id 帶 -）不在祈願裡
+        if id.contains('-') || id == "10000005" || id == "10000007" {
+            continue;
+        }
+        let side = s(&a["SideIconName"]);
+        let rarity = match s(&a["QualityType"]).as_str() {
+            "QUALITY_ORANGE" | "QUALITY_ORANGE_SP" => 5,
+            "QUALITY_PURPLE" => 4,
+            _ => 0,
+        };
+        if side.is_empty() || rarity == 0 {
+            continue;
+        }
+        // 側面小圖 UI_AvatarIcon_Side_X → 正面頭像 UI_AvatarIcon_X
+        let icon = side.replace("UI_AvatarIcon_Side_", "UI_AvatarIcon_");
+        out.push(IconEntry { id: id.clone(), rarity, kind: "char".into(), url: format!("{ENKA_UI}{icon}"), names: loc(&a["NameTextMapHash"]), file: String::new() });
+    }
+    let wp = json(get, &format!("{ENKA_GI}weapons.json"), "原神武器表")?;
+    for (id, w) in wp.as_object().ok_or("原神武器表格式不符")? {
+        let (icon, rarity) = (s(&w["Icon"]), w["Rarity"].as_i64().unwrap_or(0));
+        if icon.is_empty() || rarity < 4 {
+            continue;
+        }
+        out.push(IconEntry { id: id.clone(), rarity, kind: "weapon".into(), url: format!("{ENKA_UI}{icon}"), names: loc(&w["NameTextMapHash"]), file: String::new() });
+    }
+    Ok(out)
+}
+
+fn fetch_wuwa(get: Get) -> Result<Vec<IconEntry>, String> {
+    let mut names: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut out = vec![];
+    for lang in ["zh-Hant", "zh-Hans"] {
+        let ch = json(get, &format!("{ENCORE}{lang}/character"), "鳴潮角色表")?;
+        for r in ch["roleList"].as_array().ok_or("鳴潮角色表格式不符")? {
+            let id = r["Id"].as_i64().map(|n| n.to_string()).unwrap_or_default();
+            if id.is_empty() {
+                continue;
+            }
+            names.entry(id.clone()).or_default().push(s(&r["Name"]));
+            if lang == "zh-Hant" {
+                out.push(IconEntry { id, rarity: r["QualityId"].as_i64().unwrap_or(0), kind: "char".into(), url: s(&r["RoleHeadIcon"]), ..Default::default() });
+            }
+        }
+        let wp = json(get, &format!("{ENCORE}{lang}/weapon"), "鳴潮武器表")?;
+        for r in wp["weapons"].as_array().ok_or("鳴潮武器表格式不符")? {
+            let (id, rarity) = (r["Id"].as_i64().map(|n| n.to_string()).unwrap_or_default(), r["QualityId"].as_i64().unwrap_or(0));
+            if id.is_empty() || rarity < 4 {
+                continue;
+            }
+            names.entry(id.clone()).or_default().push(s(&r["Name"]));
+            if lang == "zh-Hant" {
+                out.push(IconEntry { id, rarity, kind: "weapon".into(), url: s(&r["Icon"]), ..Default::default() });
+            }
+        }
+    }
+    // 圖片網址來自對方回應：只收白名單主機上的 https 網址
+    out.retain(|e| url::Url::parse(&e.url).ok().filter(|u| u.scheme() == "https").and_then(|u| u.host_str().map(|h| ALLOWED_HOSTS.contains(&h))).unwrap_or(false));
+    for e in out.iter_mut() {
+        let mut v = names.get(&e.id).cloned().unwrap_or_default();
+        v.retain(|n| !n.is_empty());
+        v.dedup();
+        e.names = v;
+    }
+    Ok(out)
+}
+
+fn fetch_arknights(get: Get) -> Result<Vec<IconEntry>, String> {
+    let t = json(get, &format!("{AK_TW}character_table.json"), "明日方舟角色表")?;
+    let mut out = vec![];
+    for (id, c) in t.as_object().ok_or("明日方舟角色表格式不符")? {
+        if !id.starts_with("char_") || !safe_name(id) || c["isNotObtainable"].as_bool().unwrap_or(false) || matches!(s(&c["profession"]).as_str(), "TOKEN" | "TRAP") {
+            continue;
+        }
+        let rarity: i64 = s(&c["rarity"]).strip_prefix("TIER_").and_then(|n| n.parse().ok()).unwrap_or(0);
+        if rarity < 4 {
+            continue;
+        }
+        let names = [s(&c["name"]), s(&c["appellation"])].into_iter().filter(|n| !n.is_empty()).collect();
+        out.push(IconEntry { id: id.clone(), rarity, kind: "char".into(), url: format!("{AK_AVATAR}{id}.png"), names, file: String::new() });
+    }
+    Ok(out)
+}
+
 pub fn fetch_catalog(game: &str, get: Get) -> Result<Vec<IconEntry>, String> {
     match game {
+        GAME_GENSHIN => fetch_genshin(get),
+        GAME_WUWA => fetch_wuwa(get),
+        GAME_ARKNIGHTS => fetch_arknights(get),
         GAME_ENDFIELD => fetch_endfield(get),
         GAME_HSR => fetch_hsr(get),
         GAME_ZZZ => fetch_zzz(get),
@@ -640,6 +757,11 @@ impl IconCache {
             let st = self.status(g);
             let unknown_new = self.unknown_items(g, items).iter().any(|k| !ga.unknown_seen.contains(k));
             if let Some(why) = due(now, &ga, has_index, st.total > st.cached, unknown_new) {
+                // 資料表很大的來源：例行檢查與補抓拉長間隔（第一次與出現新物品不受限）
+                let days = source(g).map(|s| s.refresh_days).unwrap_or(1);
+                if days > 1 && matches!(why, Why::Daily | Why::Retry) && now - ga.last_ok.max(ga.last_try) < days * DAY {
+                    continue;
+                }
                 out.push((g.clone(), why));
             }
         }
@@ -752,7 +874,9 @@ pub fn http_get(client: &reqwest::blocking::Client, url: &str) -> Result<Vec<u8>
         return Err(format!("下載失敗（HTTP {}）", resp.status().as_u16()));
     }
     let b = resp.bytes().map_err(|_| "下載失敗".to_string())?;
-    if b.len() > 8 << 20 {
+    // 圖片最多 8 MB；圖鑑索引（JSON）可以比較大：明日方舟台服的 character_table.json 約 20 MB
+    let cap = if u.path().ends_with(".json") { 48 << 20 } else { 8 << 20 };
+    if b.len() > cap {
         return Err("檔案過大".into());
     }
     Ok(b.to_vec())
@@ -1064,6 +1188,56 @@ mod tests {
         let failed = GameAuto { last_try: T0, failures: 2, ..Default::default() };
         assert_eq!(due(T0 + 1799, &failed, false, true, true), None, "重試間隔內什麼理由都不連線");
         assert_eq!(due(T0 + 1800, &failed, false, true, false), Some(Why::First));
+    }
+
+    #[test]
+    fn new_game_catalogs_offline() {
+        let get = |u: &str| -> Result<Vec<u8>, String> {
+            let body = if u.ends_with("gi/locs.json") {
+                r#"{"zh-tw":{"1":"神里綾華","2":"霧切之迴光"},"zh-cn":{"1":"神里绫华"},"en":{"1":"Kamisato Ayaka"}}"#
+            } else if u.ends_with("gi/avatars.json") {
+                r#"{"10000002":{"SideIconName":"/ui/UI_AvatarIcon_Side_Ayaka.png","QualityType":"QUALITY_ORANGE","NameTextMapHash":1},
+                    "10000005-504":{"SideIconName":"/ui/x.png","QualityType":"QUALITY_ORANGE","NameTextMapHash":9}}"#
+            } else if u.ends_with("gi/weapons.json") {
+                r#"{"11509":{"Rarity":5,"Icon":"/ui/UI_EquipIcon_Sword_Narukami.png","NameTextMapHash":2},"11101":{"Rarity":1,"Icon":"/ui/a.png","NameTextMapHash":3}}"#
+            } else if u.ends_with("zh-Hant/character") {
+                r#"{"roleList":[{"Id":1402,"Name":"秧秧","QualityId":4,"RoleHeadIcon":"https://api-v2.encore.moe/resource/T_IconRoleHead256_1_UI.webp"},
+                    {"Id":9,"Name":"壞","QualityId":5,"RoleHeadIcon":"https://evil.example.com/a.webp"}]}"#
+            } else if u.ends_with("zh-Hans/character") {
+                r#"{"roleList":[{"Id":1402,"Name":"秧秧","QualityId":4,"RoleHeadIcon":"x"}]}"#
+            } else if u.ends_with("/weapon") {
+                r#"{"weapons":[{"Id":21010074,"Name":"紋秋","QualityId":4,"Icon":"https://api-v2.encore.moe/resource/T_IconWeapon21010074_UI.webp"}]}"#
+            } else if u.ends_with("character_table.json") {
+                r#"{"char_002_amiya":{"name":"阿米婭","appellation":"Amiya","rarity":"TIER_5","profession":"CASTER","isNotObtainable":false},
+                    "char_285_medic2":{"name":"Lancet-2","appellation":"Lancet-2","rarity":"TIER_1","profession":"MEDIC","isNotObtainable":true},
+                    "token_10000_silent_healrb":{"name":"x","rarity":"TIER_1","profession":"TOKEN"}}"#
+            } else {
+                return Err(format!("沒預期的網址 {u}"));
+            };
+            Ok(body.as_bytes().to_vec())
+        };
+        let gi = fetch_catalog(GAME_GENSHIN, &get).unwrap();
+        assert_eq!(gi.len(), 2, "主角造型與 1★ 武器不收");
+        assert_eq!(gi[0].url, "https://enka.network/ui/UI_AvatarIcon_Ayaka.png");
+        assert_eq!(gi[0].names, vec!["神里綾華", "神里绫华", "Kamisato Ayaka"]);
+        let ww = fetch_catalog(GAME_WUWA, &get).unwrap();
+        assert_eq!(ww.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), vec!["1402", "21010074"], "白名單外的圖片網址不收");
+        assert_eq!(ww[0].names, vec!["秧秧"]);
+        let ak = fetch_catalog(GAME_ARKNIGHTS, &get).unwrap();
+        assert_eq!(ak.len(), 1);
+        assert_eq!(ak[0].url, format!("{AK_AVATAR}char_002_amiya.png"));
+        assert_eq!(ak[0].rarity, 5);
+        // 明日方舟資料表很大：每天的例行檢查改成一週一次
+        let dir = tempfile::tempdir().unwrap();
+        let cache = IconCache { dir: dir.path().into() };
+        let idx = IconIndex { game: GAME_ARKNIGHTS.into(), source: String::new(), home: String::new(), note: String::new(), updated_at: String::new(), entries: vec![], failed: 0 };
+        std::fs::create_dir_all(cache.dir.join(GAME_ARKNIGHTS)).unwrap();
+        std::fs::write(cache.dir.join(GAME_ARKNIGHTS).join("index.json"), serde_json::to_vec(&idx).unwrap()).unwrap();
+        let mut st = AutoState::default();
+        st.games.insert(GAME_ARKNIGHTS.into(), GameAuto { last_ok: T0, last_try: T0, ..Default::default() });
+        let games = vec![(GAME_ARKNIGHTS.to_string(), vec![])];
+        assert!(cache.auto_plan(&st, T0 + 3 * DAY, &games).is_empty());
+        assert_eq!(cache.auto_plan(&st, T0 + 7 * DAY, &games), vec![(GAME_ARKNIGHTS.to_string(), Why::Daily)]);
     }
 
     #[test]

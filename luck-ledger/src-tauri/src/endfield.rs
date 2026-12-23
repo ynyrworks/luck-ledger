@@ -181,18 +181,21 @@ impl Hg<'_> {
         d["token"].as_str().filter(|s| !s.is_empty()).map(String::from).ok_or_else(|| "授權回應缺少 token".into())
     }
 
-    pub fn binding_list(&self, oauth: &str) -> Result<Vec<Binding>, String> {
-        let q: String = url::form_urlencoded::Serializer::new(String::new()).append_pair("token", oauth).append_pair("appCode", "endfield").finish();
+    /// 某款遊戲（appCode：endfield、arknights）在這個帳號下綁定的項目（原始 JSON）。
+    pub fn binding_raw(&self, oauth: &str, app_code: &str) -> Result<Vec<Value>, String> {
+        let q: String = url::form_urlencoded::Serializer::new(String::new()).append_pair("token", oauth).append_pair("appCode", app_code).finish();
         let d = self
             .hg("GET", &format!("{}/account/binding/v1/binding_list?{q}", self.ep.binding), None, &[oauth])
             .map_err(|e| format!("取得綁定角色失敗：{e}"))?;
         let list = d["list"].as_array().cloned().unwrap_or_default();
-        let pick = list.iter().find(|a| a["appCode"] == "endfield").or_else(|| list.first());
-        let Some(app) = pick else { return Ok(vec![]) };
-        Ok(app["bindingList"]
-            .as_array()
-            .cloned()
-            .unwrap_or_default()
+        // 終末地沿用舊行為（找不到就取第一個）；其他遊戲一定要對得上
+        let pick = list.iter().find(|a| a["appCode"] == app_code).or_else(|| if app_code == "endfield" { list.first() } else { None });
+        Ok(pick.and_then(|a| a["bindingList"].as_array().cloned()).unwrap_or_default())
+    }
+
+    pub fn binding_list(&self, oauth: &str) -> Result<Vec<Binding>, String> {
+        Ok(self
+            .binding_raw(oauth, "endfield")?
             .iter()
             .map(|b| Binding { uid: flex(&b["uid"]), roles: b["roles"].as_array().map(|r| r.iter().map(parse_role).collect()).unwrap_or_default() })
             .collect())

@@ -16,10 +16,14 @@ export function nextStep(err: string, ctx: AdviceCtx): string {
   if (/429|限流|過於頻繁|頻繁/.test(err)) return "官方暫時限制了讀取頻率。等幾分鐘再試，不要連續重按。";
   if (/過期|失效|expired|40100|重新登|沒有保存帳號 token|缺少 token/i.test(err)) {
     if (ctx.game === "silverpalace") return "授權已過期。回遊戲重新開一次破幕紀錄頁，再按一鍵讀取。";
-    if (ctx.game === "endfield") return "登入已過期。到「更新與匯入」重新加入帳號就能繼續。";
+    if (ctx.game === "endfield" || ctx.game === "arknights") return "登入已過期。到「更新與匯入」重新加入帳號就能繼續。";
+    if (ctx.game === "wuwa") return "紀錄網址已過期。在遊戲裡重新開一次「喚取紀錄」頁，再回來按更新。";
     return "授權已過期。在遊戲內重新開一次抽卡紀錄頁，再回來按更新。";
   }
-  if (/找不到抽卡紀錄網址|沒有回傳紀錄|webCaches|Player\.log|找不到遊戲/.test(err)) {
+  if (ctx.game === "wuwa" && /找不到|記錄檔|Client\.log/.test(err)) {
+    return "先在遊戲裡開一次「喚取紀錄」頁再回來按更新；還是找不到的話，到「更新與匯入」指定遊戲資料夾，或直接貼上紀錄網址。";
+  }
+  if (/找不到抽卡紀錄網址|沒有回傳紀錄|webCaches|Player\.log|output_log|找不到遊戲/.test(err)) {
     return "先在遊戲裡開一次「抽卡紀錄」頁再回來按更新；還是找不到的話，到「更新與匯入」指定遊戲資料夾。";
   }
   if (/正在使用|無法讀取快取檔/.test(err)) return "遊戲正在使用這些檔案。先關閉遊戲，再按一次更新。";
@@ -71,7 +75,7 @@ export function ago(ms: number, now: number): string {
 export function updatePlan(game: string, canSync: boolean, acc: { hasToken: boolean } | undefined): { auto: boolean; reason: string } {
   if (game === "silverpalace") return { auto: false, reason: "要自己到白銀之城頁按「一鍵讀取」" };
   if (!acc) return { auto: false, reason: "還沒有帳號" };
-  if (!canSync) return { auto: false, reason: "不支援直接更新" };
-  if (game === "endfield" && !acc.hasToken) return { auto: false, reason: "沒有保存登入，要重新加入帳號" };
+  if (!canSync) return { auto: false, reason: "只能匯入檔案，不支援直接更新" };
+  if ((game === "endfield" || game === "arknights") && !acc.hasToken) return { auto: false, reason: "沒有保存登入，要重新加入帳號" };
   return { auto: true, reason: "" };
 }

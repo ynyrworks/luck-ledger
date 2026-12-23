@@ -1,15 +1,16 @@
 //! 開啟程式時自動更新紀錄：決定這次要更新哪些帳號。
-//! 只含終末地、絕區零、星穹鐵道（白銀之城一鍵讀取一律要使用者自己按）。
+//! 0.2.2 就有的終末地、絕區零、星穹鐵道照舊預設開；0.3.0 新加的原神、鳴潮、明日方舟
+//! 要等使用者自己成功更新過一次才加入（白銀之城一鍵讀取、異環匯入一律手動）。
 //! 每款遊戲只更新總覽上代表的帳號（上次選的那個，沒有就第一個），跟「全部更新」一致；
 //! 絕區零與星穹鐵道從遊戲快取讀網址，快取只會有最近開過紀錄頁的那個帳號。
 
 use crate::db::Account;
-use crate::games::{self, GAME_ENDFIELD, GAME_HSR, GAME_ZZZ};
+use crate::games::{self, AutoMode, GAME_ARKNIGHTS, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_WUWA, GAME_ZZZ};
 use crate::shell::Settings;
 use chrono::NaiveDateTime;
 use serde::Serialize;
 
-pub const AUTO_GAMES: [&str; 3] = [GAME_ENDFIELD, GAME_ZZZ, GAME_HSR];
+pub const AUTO_GAMES: [&str; 6] = [GAME_ENDFIELD, GAME_ZZZ, GAME_HSR, GAME_GENSHIN, GAME_WUWA, GAME_ARKNIGHTS];
 /// 距離上次成功更新不到這麼久就略過
 pub const MIN_GAP_SECS: i64 = 3600;
 
@@ -40,11 +41,14 @@ pub fn plan(settings: &Settings, accounts: &[Account], now: NaiveDateTime) -> Ve
         };
         let item = |run: bool, reason: &str| AutoItem { game: g.into(), account_id: acc.id, run, reason: reason.into() };
         let can_sync = games::game_of(g).map(|v| v.can_sync).unwrap_or(false);
+        let opt_in = games::game_of(g).map(|v| v.auto == AutoMode::AfterFirstManual).unwrap_or(false);
         out.push(if settings.auto_sync_off.iter().any(|x| x == g) {
             item(false, "已在設定關閉這款的自動更新")
         } else if !can_sync {
             item(false, "不支援直接更新")
-        } else if g == GAME_ENDFIELD && !acc.has_token {
+        } else if opt_in && acc.last_sync.trim().is_empty() {
+            item(false, "還沒自己更新過一次")
+        } else if (g == GAME_ENDFIELD || g == GAME_ARKNIGHTS) && !acc.has_token {
             item(false, "沒有保存登入，要重新加入帳號")
         } else if parse_local(&acc.last_sync).map(|t| (now - t).num_seconds() < MIN_GAP_SECS && (now - t).num_seconds() >= 0).unwrap_or(false) {
             item(false, "1 小時內更新過")
@@ -87,6 +91,20 @@ mod tests {
         assert!(!p[0].run && p[0].reason.contains("重新加入"));
         // 時鐘倒退（上次時間在未來）不算「1 小時內」
         assert!(plan(&s, &[acc(1, "endfield", true, "2026-12-23 10:00:00")], now)[0].run);
+    }
+
+    #[test]
+    fn new_games_wait_for_first_manual_update() {
+        let s = Settings::default();
+        let now = t("2026-12-22 12:00:00");
+        let accs = [acc(1, "genshin", false, ""), acc(2, "wuwa", false, "2026-12-22 08:00:00"), acc(3, "arknights", false, "2026-12-22 08:00:00"), acc(4, "nte", false, "")];
+        let p = plan(&s, &accs, now);
+        assert_eq!(p.iter().map(|i| (i.game.as_str(), i.run)).collect::<Vec<_>>(), vec![("genshin", false), ("wuwa", true), ("arknights", false)]);
+        assert_eq!(p[0].reason, "還沒自己更新過一次");
+        assert!(p[2].reason.contains("重新加入"), "明日方舟要有保存的登入");
+        // 可逐款關閉
+        let s2 = Settings { auto_sync_off: vec!["wuwa".into()], ..Default::default() };
+        assert!(!plan(&s2, &accs, now)[1].run);
     }
 
     #[test]

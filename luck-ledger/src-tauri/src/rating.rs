@@ -4,7 +4,7 @@
 //! 模型：第 k 抽出金機率 p_k = base（k < soft），之後每抽加 step，第 hard 抽必出。
 //! 若官方只公布綜合機率，step 由綜合機率反推（calibrate）。
 
-use crate::games::{self, GAME_ENDFIELD, GAME_HSR, GAME_SILVER, GAME_ZZZ};
+use crate::games::{self, GAME_ARKNIGHTS, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_SILVER, GAME_WUWA, GAME_ZZZ};
 use crate::record::Record;
 use crate::stats::{round2, PoolStats, SixStar};
 use serde::Serialize;
@@ -87,6 +87,9 @@ pub struct WinModel {
 const SRC_HSR: &str = "崩壞：星穹鐵道遊戲內躍遷詳情公示（基礎機率、保底、綜合機率）";
 const SRC_ZZZ: &str = "絕區零遊戲內調頻詳情公示（基礎機率、保底、綜合機率）";
 const SRC_ENDFIELD: &str = "GameWith 攻略整理之遊戲內機率（gamewith.net/akendfield/72373），非官方公示原文";
+const SRC_GENSHIN: &str = "原神遊戲內祈願詳情公示（基礎機率、保底、綜合機率）";
+const SRC_WUWA: &str = "鳴潮遊戲內喚取說明（基礎 0.8%、綜合 1.8%、80 次內必得；經萌娘百科「鳴潮/喚取」轉錄核對）";
+const SRC_ARKNIGHTS: &str = "明日方舟遊戲內尋訪說明（6★ 基礎 2%，連續 50 次沒有 6★ 後每次 +2%）";
 const SRC_SILVER: &str = "白銀之城官方公告「後續優化內容及卡池機率」（silverpalace.elementagames.com/zh-tw/newsDetail?id=375，經 PTT C_Chat 轉載核對）";
 
 fn hoyo_model(base: f64, soft: i32, hard: i32, cons: f64, src: &'static str) -> PityModel {
@@ -173,6 +176,34 @@ fn models() -> &'static Models {
         win.insert(format!("{GAME_ZZZ}|2"), WinModel { p: 0.5, source: SRC_ZZZ, source_date: "長期公示" });
         win.insert(format!("{GAME_ZZZ}|3"), WinModel { p: 0.75, source: SRC_ZZZ, source_date: "長期公示" });
 
+        // 原神：與星鐵相同的公示方式（角色 0.6%／1.6%／90，武器 0.7%／1.85%／80）。新手祈願只有 20 抽，不評。
+        for nt in ["301", "500", "200"] {
+            pity.insert(format!("{GAME_GENSHIN}|{nt}"), hoyo_model(0.006, 74, 90, 0.016, SRC_GENSHIN));
+        }
+        pity.insert(format!("{GAME_GENSHIN}|302"), hoyo_model(0.007, 63, 80, 0.0185, SRC_GENSHIN));
+        // 鳴潮：角色與武器池同為基礎 0.8%、綜合 1.8%、80 抽必出；新手喚取 50 抽另計，不評。
+        for nt in ["1", "2", "3", "4", "6", "8", "9", "10", "11", "12", "13"] {
+            pity.insert(format!("{GAME_WUWA}|{nt}"), PityModel { source_date: "2026-12-23", ..hoyo_model(0.008, 66, 80, 0.018, SRC_WUWA) });
+        }
+        // 明日方舟：官方公布完整規則，不用反推；第 99 抽機率到 100%。各類別共用同一模型。
+        pity.insert(
+            format!("{GAME_ARKNIGHTS}|*"),
+            PityModel {
+                base: 0.02,
+                soft_start: 51,
+                step: 0.02,
+                hard: 99,
+                consolidated: 0.0,
+                calibrate: false,
+                target: "6★",
+                source: SRC_ARKNIGHTS,
+                source_date: "長期公示",
+                note: "6★ 基礎 2%，連續 50 次沒有 6★ 後，第 51 次起每次 +2%，第 99 次必出。限定池每期各自計算，這裡按類別合計，跨期的間隔可能偏長。".into(),
+                pmf: vec![],
+            }
+            .finish(),
+        );
+
         // 白銀之城：官方公布基礎、遞增終點與保底，遞增幅度由兩點直接算出。
         let sp = |base: f64, at: f64, at_pull: i32, hard: i32, target: &'static str, note: &str| {
             PityModel {
@@ -203,7 +234,8 @@ fn models() -> &'static Models {
 }
 
 pub fn model_for(game: &str, native: &str) -> Option<&'static PityModel> {
-    models().pity.get(&format!("{game}|{native}"))
+    let m = models();
+    m.pity.get(&format!("{game}|{native}")).or_else(|| m.pity.get(&format!("{game}|*")))
 }
 
 pub fn win_model_for(game: &str, native: &str) -> Option<WinModel> {

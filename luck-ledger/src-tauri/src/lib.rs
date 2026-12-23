@@ -4,12 +4,15 @@
 // 刻意保留的寫法：移植自 Go 版的參數結構與反向排序；max/min 會把 NaN 變成邊界值（clamp 不會），與 Go 版一致。
 #![allow(clippy::too_many_arguments, clippy::type_complexity, clippy::unnecessary_sort_by, clippy::manual_clamp)]
 
+pub mod arknights;
 pub mod autosync;
 pub mod commands;
 pub mod db;
+pub mod detect;
 pub mod diskcache;
 pub mod dpapi;
 pub mod endfield;
+pub mod gameprefs;
 pub mod games;
 pub mod headline;
 pub mod hoyo;
@@ -28,6 +31,7 @@ pub mod stats;
 pub mod trend;
 pub mod up;
 pub mod updater;
+pub mod wuwa;
 
 use commands::AppState;
 use shell::{LaunchOpts, Rect, WinState};
@@ -180,7 +184,7 @@ pub fn run() {
             let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
             let settings: shell::Settings = if data_dir.join("settings.json").is_file() { shell::load_json(&data_dir.join("settings.json")) } else { shell::Settings::default() };
             let opts2 = opts.clone();
-            app.manage(AppState { store, jobs, icons: icons.clone(), data_dir: data_dir.clone(), exe_dir, settings: Mutex::new(settings), opts: opts.clone(), shown: AtomicBool::new(false), started, allowed_paths: Mutex::new(Default::default()), auto_synced: AtomicBool::new(false), update: Mutex::new(commands::UpdateRuntime { result: commands::take_update_result(&data_dir), ..Default::default() }) });
+            app.manage(AppState { store, jobs, icons: icons.clone(), data_dir: data_dir.clone(), exe_dir, settings: Mutex::new(settings), opts: opts.clone(), shown: AtomicBool::new(false), started, allowed_paths: Mutex::new(Default::default()), auto_synced: AtomicBool::new(false), update: Mutex::new(commands::UpdateRuntime { result: commands::take_update_result(&data_dir), ..Default::default() }), detected: Mutex::new(None) });
 
             // 視窗底色跟著佈景，避免顯示前的一瞬間顏色不對（「跟隨系統」先用深色，前端就緒後才顯示視窗）
             let theme_pref = app.state::<AppState>().settings.lock().unwrap().theme.clone();
@@ -241,6 +245,10 @@ pub fn run() {
             commands::endfield_login,
             commands::endfield_manual,
             commands::start_sync,
+            commands::start_new_sync,
+            commands::arknights_login,
+            commands::games_state,
+            commands::set_game_prefs,
             commands::auto_sync_plan,
             commands::update_status,
             commands::update_check,
@@ -254,6 +262,7 @@ pub fn run() {
             commands::default_hoyo_path,
             commands::import_silver,
             commands::import_tauri_legacy,
+            commands::import_csv,
             commands::go_candidates,
             commands::go_preview,
             commands::go_import,

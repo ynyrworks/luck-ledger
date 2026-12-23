@@ -198,6 +198,31 @@ impl Store {
         }
     }
 
+    /// 找出或建立 (game, uid) 帳號；與匯入用同一組比對條件，同步與匯入會進同一個帳號。
+    pub fn ensure_account(&self, game: &str, uid: &str) -> DbResult<i64> {
+        let uid = uid.trim();
+        if uid.is_empty() {
+            return Err("沒有 uid，無法建立帳號".into());
+        }
+        let c = self.conn();
+        let found: Option<i64> = c
+            .query_row("SELECT id FROM accounts WHERE game=? AND uid=? AND role_id=? AND server=''", params![game, uid, uid], |x| x.get(0))
+            .optional()
+            .map_err(sql_err)?;
+        if let Some(id) = found {
+            return Ok(id);
+        }
+        c.execute("INSERT INTO accounts(game, server, uid, role_id, created_at) VALUES(?,?,?,?,?)", params![game, "", uid, uid, now()]).map_err(sql_err)?;
+        Ok(c.last_insert_rowid())
+    }
+
+    /// 保存（DPAPI 加密）或清除帳號 token。
+    pub fn set_token(&self, id: i64, account_token: &str) -> DbResult<()> {
+        let enc: Option<Vec<u8>> = if account_token.is_empty() { None } else { Some(crate::dpapi::protect(account_token.as_bytes())?) };
+        self.conn().execute("UPDATE accounts SET credential_enc = COALESCE(?, credential_enc) WHERE id=?", params![enc, id]).map_err(sql_err)?;
+        Ok(())
+    }
+
     pub fn account_token(&self, a: &Account) -> DbResult<String> {
         let b = crate::dpapi::unprotect(&a.token_enc)?;
         String::from_utf8(b).map_err(|_| "已保存的帳號 token 格式錯誤".to_string())

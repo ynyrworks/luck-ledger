@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { api } from "../lib/api";
   import { isOffline, nextStep } from "../lib/advice";
-  import { app, accountsOf, autoIcons, GAME_IDS, gameView, loadAllIcons, onJobDone, refreshIconInfo, runningJob, saveSettings, toast } from "../lib/state.svelte";
+  import { app, accountsOf, autoIcons, GAME_IDS, gameView, loadAllIcons, shownGames, onJobDone, refreshIconInfo, runningJob, saveSettings, toast } from "../lib/state.svelte";
   import type { IconGameResult } from "../lib/types";
   import Modal from "./Modal.svelte";
 
@@ -93,7 +93,7 @@
   </p>
 
   <ul class="games">
-    {#each GAME_IDS as g (g)}
+    {#each shownGames() as g (g)}
       {const st = $derived(app.icons[g])}
       {const a = $derived(info?.games[g])}
       {const res = $derived(results?.find((r) => r.game === g))}
