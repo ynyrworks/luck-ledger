@@ -32,6 +32,7 @@ pub mod trend;
 pub mod up;
 pub mod updater;
 pub mod wuwa;
+pub mod yostar;
 
 use commands::AppState;
 use shell::{LaunchOpts, Rect, WinState};
@@ -169,6 +170,10 @@ pub fn run() {
                 std::process::exit(1);
             }
             std::fs::create_dir_all(&data_dir).map_err(|e| format!("無法建立資料夾 {}：{e}", data_dir.display()))?;
+            // 上次清除 Yostar 登入時資料夾還被鎖住：趁登入視窗還沒建立先刪掉
+            if data_dir.join(commands::YOSTAR_CLEAR_PENDING).is_file() && std::fs::remove_dir_all(data_dir.join(commands::YOSTAR_PROFILE)).map(|_| true).unwrap_or(!data_dir.join(commands::YOSTAR_PROFILE).exists()) {
+                let _ = std::fs::remove_file(data_dir.join(commands::YOSTAR_CLEAR_PENDING));
+            }
             let store = match db::Store::open(&data_dir.join("luck_ledger.db")) {
                 Ok(s) => Arc::new(s),
                 Err(e) => {
@@ -184,7 +189,7 @@ pub fn run() {
             let exe_dir = std::env::current_exe().ok().and_then(|p| p.parent().map(|d| d.to_path_buf())).unwrap_or_default();
             let settings: shell::Settings = if data_dir.join("settings.json").is_file() { shell::load_json(&data_dir.join("settings.json")) } else { shell::Settings::default() };
             let opts2 = opts.clone();
-            app.manage(AppState { store, jobs, icons: icons.clone(), data_dir: data_dir.clone(), exe_dir, settings: Mutex::new(settings), opts: opts.clone(), shown: AtomicBool::new(false), started, allowed_paths: Mutex::new(Default::default()), auto_synced: AtomicBool::new(false), update: Mutex::new(commands::UpdateRuntime { result: commands::take_update_result(&data_dir), ..Default::default() }), detected: Mutex::new(None) });
+            app.manage(AppState { store, jobs, icons: icons.clone(), data_dir: data_dir.clone(), exe_dir, settings: Mutex::new(settings), opts: opts.clone(), shown: AtomicBool::new(false), started, allowed_paths: Mutex::new(Default::default()), auto_synced: AtomicBool::new(false), update: Mutex::new(commands::UpdateRuntime { result: commands::take_update_result(&data_dir), ..Default::default() }), detected: Mutex::new(None), yostar_login: Mutex::new(None) });
 
             // 視窗底色跟著佈景，避免顯示前的一瞬間顏色不對（「跟隨系統」先用深色，前端就緒後才顯示視窗）
             let theme_pref = app.state::<AppState>().settings.lock().unwrap().theme.clone();
@@ -222,6 +227,10 @@ pub fn run() {
         })
         .on_window_event(|w, ev| {
             if let tauri::WindowEvent::CloseRequested { .. } = ev {
+                // 只記主視窗的位置與大小（Yostar 登入視窗不算）
+                if w.label() != "main" {
+                    return;
+                }
                 if let Some(ww) = w.app_handle().get_webview_window(w.label()) {
                     let st = w.app_handle().state::<AppState>();
                     save_window(&ww, &st);
@@ -247,6 +256,10 @@ pub fn run() {
             commands::start_sync,
             commands::start_new_sync,
             commands::arknights_login,
+            commands::yostar_open,
+            commands::yostar_status,
+            commands::yostar_read,
+            commands::yostar_clear,
             commands::games_state,
             commands::set_game_prefs,
             commands::auto_sync_plan,

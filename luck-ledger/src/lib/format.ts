@@ -75,7 +75,8 @@ export function serverLabel(a: { game: string; provider: string; serverName: str
   if (a.game === "hsr" || a.game === "zzz" || a.game === "genshin") return "米哈遊";
   if (a.game === "wuwa") return "庫洛";
   if (a.game === "arknights") return "國服";
-  if (a.game === "nte") return "匯入檔";
+  if (a.game === "nte" || a.game === "promilia") return "匯入檔";
+  if (a.game === "arknights_yostar") return ({ jp: "日服", en: "國際服（英文）", kr: "韓服" } as Record<string, string>)[a.provider] ?? "Yostar";
   if (a.provider === "hypergryph") return "國服";
   return a.serverName || ({ "2": "亞服", "3": "歐美服" } as Record<string, string>)[a.serverId] || "國際服";
 }

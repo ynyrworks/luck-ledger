@@ -4,7 +4,7 @@
 //! 模型：第 k 抽出金機率 p_k = base（k < soft），之後每抽加 step，第 hard 抽必出。
 //! 若官方只公布綜合機率，step 由綜合機率反推（calibrate）。
 
-use crate::games::{self, GAME_ARKNIGHTS, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_SILVER, GAME_WUWA, GAME_ZZZ};
+use crate::games::{self, GAME_ARKNIGHTS, GAME_ARKNIGHTS_YOSTAR, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_SILVER, GAME_WUWA, GAME_ZZZ};
 use crate::record::Record;
 use crate::stats::{round2, PoolStats, SixStar};
 use serde::Serialize;
@@ -90,6 +90,7 @@ const SRC_ENDFIELD: &str = "GameWith 攻略整理之遊戲內機率（gamewith.n
 const SRC_GENSHIN: &str = "原神遊戲內祈願詳情公示（基礎機率、保底、綜合機率）";
 const SRC_WUWA: &str = "鳴潮遊戲內喚取說明（基礎 0.8%、綜合 1.8%、80 次內必得；經萌娘百科「鳴潮/喚取」轉錄核對）";
 const SRC_ARKNIGHTS: &str = "明日方舟遊戲內尋訪說明（6★ 基礎 2%，連續 50 次沒有 6★ 後每次 +2%）";
+const SRC_ARKNIGHTS_YOSTAR: &str = "明日方舟日／英／韓服遊戲內尋訪說明，與國服同一套規則（6★ 基礎 2%，連續 50 次沒有 6★ 後每次 +2%；經 Arknights Terra Wiki「Headhunting」整理核對）";
 const SRC_SILVER: &str = "白銀之城官方公告「後續優化內容及卡池機率」（silverpalace.elementagames.com/zh-tw/newsDetail?id=375，經 PTT C_Chat 轉載核對）";
 
 fn hoyo_model(base: f64, soft: i32, hard: i32, cons: f64, src: &'static str) -> PityModel {
@@ -203,6 +204,27 @@ fn models() -> &'static Models {
             }
             .finish(),
         );
+
+        // 明日方舟日／英／韓服：沿用國服規則；只評能分類的四種卡池（新手、必得與不認得的歸「其他」，不評）。
+        for nt in ["limited", "linkage", "standard", "classic"] {
+            pity.insert(
+                format!("{GAME_ARKNIGHTS_YOSTAR}|{nt}"),
+                PityModel {
+                    base: 0.02,
+                    soft_start: 51,
+                    step: 0.02,
+                    hard: 99,
+                    consolidated: 0.0,
+                    calibrate: false,
+                    target: "6★",
+                    source: SRC_ARKNIGHTS_YOSTAR,
+                    source_date: "2026-12-23",
+                    note: "6★ 基礎 2%，連續 50 次沒有 6★ 後，第 51 次起每次 +2%，第 99 次必出。官方紀錄只保留約 90 天，最早一段的抽數可能不完整；限定池每期各自計算，這裡按分類合計。".into(),
+                    pmf: vec![],
+                }
+                .finish(),
+            );
+        }
 
         // 白銀之城：官方公布基礎、遞增終點與保底，遞增幅度由兩點直接算出。
         let sp = |base: f64, at: f64, at_pull: i32, hard: i32, target: &'static str, note: &str| {

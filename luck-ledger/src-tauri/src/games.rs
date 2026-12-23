@@ -13,9 +13,13 @@ pub const GAME_GENSHIN: &str = "genshin";
 pub const GAME_WUWA: &str = "wuwa";
 pub const GAME_ARKNIGHTS: &str = "arknights";
 pub const GAME_NTE: &str = "nte";
+pub const GAME_ARKNIGHTS_YOSTAR: &str = "arknights_yostar";
+pub const GAME_PROMILIA: &str = "promilia";
 
 /// 預設的遊戲順序（使用者可在設定裡重新排序）。
-pub const GAME_ORDER: [&str; 8] = [GAME_ENDFIELD, GAME_ZZZ, GAME_HSR, GAME_SILVER, GAME_GENSHIN, GAME_WUWA, GAME_ARKNIGHTS, GAME_NTE];
+pub const GAME_ORDER: [&str; 10] = [
+    GAME_ENDFIELD, GAME_ZZZ, GAME_HSR, GAME_SILVER, GAME_GENSHIN, GAME_WUWA, GAME_ARKNIGHTS, GAME_ARKNIGHTS_YOSTAR, GAME_NTE, GAME_PROMILIA,
+];
 
 /// 0.2.2 以前就有的遊戲：升級的使用者照舊顯示，畫面不會少掉。
 pub const LEGACY_GAMES: [&str; 4] = [GAME_ENDFIELD, GAME_ZZZ, GAME_HSR, GAME_SILVER];
@@ -34,6 +38,8 @@ pub enum SyncKind {
     ArknightsAccount,
     /// 一鍵讀取或貼上（白銀之城）
     SilverRead,
+    /// 在程式開的官方帳號中心視窗自己登入（明日方舟日／英／韓服）
+    YostarLogin,
     /// 只能匯入其他工具的檔案
     ImportOnly,
 }
@@ -99,6 +105,10 @@ pub struct Game {
     pub imports: &'static [&'static str],
     /// 官方保留紀錄的期間（介面提醒用；查不到寫空字串）
     pub retention: &'static str,
+    /// 角色圖片與繁中名沿用哪一款遊戲的圖鑑（通常是自己）
+    pub icons: &'static str,
+    /// 紀錄的名稱是其他語系（日、英、韓文）：有圖鑑繁中名時一律用圖鑑的
+    pub prefer_catalog_name: bool,
 }
 
 const fn cat(native: &'static str, category: &'static str, name: &'static str, order: i32, pity_max: i32) -> CategoryInfo {
@@ -132,6 +142,8 @@ static SILVER: Game = Game {
     auto: AutoMode::Never,
     imports: &[],
     retention: "",
+    icons: "",
+    prefer_catalog_name: false,
 };
 
 static ENDFIELD: Game = Game {
@@ -161,6 +173,8 @@ static ENDFIELD: Game = Game {
     auto: AutoMode::Default,
     imports: &[],
     retention: "約 90 天",
+    icons: "",
+    prefer_catalog_name: false,
 };
 
 static ZZZ: Game = Game {
@@ -185,6 +199,8 @@ static ZZZ: Game = Game {
     auto: AutoMode::Default,
     imports: &["uigf", "hoyo", "csv"],
     retention: "約 6 個月",
+    icons: "",
+    prefer_catalog_name: false,
 };
 
 static HSR: Game = Game {
@@ -210,6 +226,8 @@ static HSR: Game = Game {
     auto: AutoMode::Default,
     imports: &["uigf", "hoyo", "csv"],
     retention: "約 6 個月",
+    icons: "",
+    prefer_catalog_name: false,
 };
 
 static GENSHIN: Game = Game {
@@ -236,6 +254,8 @@ static GENSHIN: Game = Game {
     auto: AutoMode::AfterFirstManual,
     imports: &["uigf", "hoyo", "csv"],
     retention: "約 6 個月",
+    icons: "",
+    prefer_catalog_name: false,
 };
 
 static WUWA: Game = Game {
@@ -269,6 +289,8 @@ static WUWA: Game = Game {
     auto: AutoMode::AfterFirstManual,
     imports: &["csv"],
     retention: "約 6 個月（社群工具說明，未見官方原文）",
+    icons: "",
+    prefer_catalog_name: false,
 };
 
 static ARKNIGHTS: Game = Game {
@@ -297,6 +319,8 @@ static ARKNIGHTS: Game = Game {
     auto: AutoMode::AfterFirstManual,
     imports: &["csv"],
     retention: "",
+    icons: "",
+    prefer_catalog_name: false,
 };
 
 static NTE: Game = Game {
@@ -321,6 +345,67 @@ static NTE: Game = Game {
     auto: AutoMode::Never,
     imports: &["nte", "csv"],
     retention: "",
+    icons: "",
+    prefer_catalog_name: false,
+};
+
+static ARKNIGHTS_YOSTAR: Game = Game {
+    id: GAME_ARKNIGHTS_YOSTAR,
+    name: "明日方舟（日・英・韓服）",
+    short: "方舟日英韓",
+    source: "yostar-account",
+    can_sync: true,
+    // 官方 rarity 0–5（或「6星」這類文字）寫入時存成星數。
+    tiers: &[tier(6, 3, "6★"), tier(5, 2, "5★"), tier(4, 1, "4★"), tier(3, 0, "3★")],
+    // 官方紀錄沒有「尋訪類別」，依卡池 ID 前綴分類（分法同 Arknights-Global-Gacha-Analyze 的 classifyPool，MIT，只看行為）。
+    // 保底沿用國服已核對的規則；不認得的卡池（含新手、必得類）歸「其他」，不顯示保底、不評價。
+    categories: &[
+        cat("limited", "special", "限定尋訪", 0, 99),
+        cat("linkage", "collab", "聯動尋訪", 1, 99),
+        cat("standard", "standard", "標準尋訪", 2, 99),
+        cat("classic", "classic", "中堅尋訪", 3, 99),
+        cat("other", "other", "其他尋訪", 4, 0),
+    ],
+    up: UpKind::None,
+    up_independent: false,
+    default_pity: 0,
+    featured_limits: &[],
+    weapon_prefix_fallback: false,
+    sync: SyncKind::YostarLogin,
+    auto: AutoMode::AfterFirstManual,
+    imports: &["csv"],
+    retention: "約 90 天（英文版公告；日、韓服沒有查到期限）",
+    icons: GAME_ARKNIGHTS,
+    prefer_catalog_name: true,
+};
+
+static PROMILIA: Game = Game {
+    id: GAME_PROMILIA,
+    name: "藍色星原：旅謠",
+    short: "藍色星原",
+    source: "apurl-import",
+    can_sync: false,
+    tiers: &[tier(5, 3, "5★"), tier(4, 2, "4★"), tier(3, 1, "3★")],
+    // 卡池分類照 AP-Url（MIT）的五個分類。官方公告只寫弦定觀測 90 抽必得限定五星（TapTap 官方帖「桃笺为契」，2026-11），
+    // 沒有公布基礎機率，所以只顯示保底計數、不評價；其他分類沒有官方保底說明，不顯示上限。
+    categories: &[
+        cat("limited", "special", "弦定觀測", 0, 90),
+        cat("bond", "weapon", "羈點觀測", 1, 0),
+        cat("standard", "standard", "角色常駐", 2, 0),
+        cat("spirit", "weapon", "靈子常駐", 3, 0),
+        cat("beginner", "beginner", "新手觀測", 4, 0),
+    ],
+    up: UpKind::None,
+    up_independent: false,
+    default_pity: 0,
+    featured_limits: &[],
+    weapon_prefix_fallback: false,
+    sync: SyncKind::ImportOnly,
+    auto: AutoMode::Never,
+    imports: &["apurl", "csv"],
+    retention: "",
+    icons: "",
+    prefer_catalog_name: false,
 };
 
 /// 以 accounts.game 查登記項；空字串視為終末地（舊資料）。
@@ -334,6 +419,8 @@ pub fn game_of(id: &str) -> Option<&'static Game> {
         GAME_WUWA => Some(&WUWA),
         GAME_ARKNIGHTS => Some(&ARKNIGHTS),
         GAME_NTE => Some(&NTE),
+        GAME_ARKNIGHTS_YOSTAR => Some(&ARKNIGHTS_YOSTAR),
+        GAME_PROMILIA => Some(&PROMILIA),
         _ => None,
     }
 }
@@ -351,6 +438,14 @@ impl Game {
     }
     pub fn tier_label(&self, tier: i32) -> &'static str {
         self.tiers.iter().find(|t| t.tier == tier).map(|t| t.label).unwrap_or("")
+    }
+    /// 圖鑑（圖片與繁中名）用的遊戲 ID。
+    pub fn icon_game(&self) -> &'static str {
+        if self.icons.is_empty() {
+            self.id
+        } else {
+            self.icons
+        }
     }
     pub fn featured_limit(&self, native: &str) -> i32 {
         self.featured_limits.iter().find(|(k, _)| *k == native).map(|(_, v)| *v).unwrap_or(0)
@@ -447,6 +542,11 @@ pub struct GameView {
     pub retention: String,
     /// 有沒有 UP 判定資料
     pub has_up: bool,
+    /// 圖片與繁中名用哪一款的圖鑑
+    pub icon_game: String,
+    pub prefer_catalog_name: bool,
+    /// 有沒有任何卡池有官方機率模型（沒有就整款不評價，例如異環、藍色星原）
+    pub rated: bool,
 }
 
 pub fn game_views() -> Vec<GameView> {
@@ -467,6 +567,9 @@ pub fn game_views() -> Vec<GameView> {
                 imports: g.imports.iter().map(|s| s.to_string()).collect(),
                 retention: g.retention.into(),
                 has_up: g.up != UpKind::None,
+                icon_game: g.icon_game().into(),
+                prefer_catalog_name: g.prefer_catalog_name,
+                rated: cats.iter().any(|c| crate::rating::model_for(g.id, c.native).is_some()),
                 categories: cats
                     .into_iter()
                     .map(|c| CategoryView {
@@ -488,6 +591,8 @@ mod tests {
 
     #[test]
     fn registry_matches_go() {
+        let unrated: Vec<String> = game_views().into_iter().filter(|g| !g.rated).map(|g| g.id).collect();
+        assert_eq!(unrated, vec![GAME_NTE.to_string(), GAME_PROMILIA.to_string()], "沒有公開機率的遊戲整款不評價");
         assert_eq!(pity_max_for(GAME_ENDFIELD, "weapon_new"), 40);
         assert_eq!(pity_max_for(GAME_ENDFIELD, "E_Unknown"), 80);
         assert_eq!(pity_max_for(GAME_ZZZ, "9"), 90);
@@ -502,5 +607,11 @@ mod tests {
         assert_eq!(game_of(GAME_GENSHIN).unwrap().auto, AutoMode::AfterFirstManual);
         assert_eq!(category_order(GAME_HSR, "1"), 4);
         assert_eq!(pool_type_name(GAME_HSR, "99"), "99");
+        assert_eq!(game_of(GAME_ARKNIGHTS_YOSTAR).unwrap().icon_game(), GAME_ARKNIGHTS, "日英韓服沿用台服圖鑑");
+        assert_eq!(game_of(GAME_GENSHIN).unwrap().icon_game(), GAME_GENSHIN);
+        assert_eq!(pity_max_for(GAME_ARKNIGHTS_YOSTAR, "other"), 0, "不確定的卡池不顯示保底");
+        assert_eq!(pity_max_for(GAME_ARKNIGHTS_YOSTAR, "bogus"), 0);
+        assert_eq!(pity_max_for(GAME_PROMILIA, "limited"), 90);
+        assert_eq!(pity_max_for(GAME_PROMILIA, "standard"), 0);
     }
 }

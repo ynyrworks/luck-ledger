@@ -319,7 +319,8 @@ fn fetch_arknights(get: Get) -> Result<Vec<IconEntry>, String> {
             continue;
         }
         let rarity: i64 = s(&c["rarity"]).strip_prefix("TIER_").and_then(|n| n.parse().ok()).unwrap_or(0);
-        if rarity < 4 {
+        // 尋訪會出 3★～6★；3★ 也收，日、英、韓服的紀錄才能用角色 ID 對到繁中名
+        if rarity < 3 {
             continue;
         }
         let names = [s(&c["name"]), s(&c["appellation"])].into_iter().filter(|n| !n.is_empty()).collect();
@@ -1209,6 +1210,7 @@ mod tests {
                 r#"{"weapons":[{"Id":21010074,"Name":"紋秋","QualityId":4,"Icon":"https://api-v2.encore.moe/resource/T_IconWeapon21010074_UI.webp"}]}"#
             } else if u.ends_with("character_table.json") {
                 r#"{"char_002_amiya":{"name":"阿米婭","appellation":"Amiya","rarity":"TIER_5","profession":"CASTER","isNotObtainable":false},
+                    "char_124_kroos":{"name":"克洛絲","appellation":"Kroos","rarity":"TIER_3","profession":"SNIPER","isNotObtainable":false},
                     "char_285_medic2":{"name":"Lancet-2","appellation":"Lancet-2","rarity":"TIER_1","profession":"MEDIC","isNotObtainable":true},
                     "token_10000_silent_healrb":{"name":"x","rarity":"TIER_1","profession":"TOKEN"}}"#
             } else {
@@ -1224,7 +1226,7 @@ mod tests {
         assert_eq!(ww.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), vec!["1402", "21010074"], "白名單外的圖片網址不收");
         assert_eq!(ww[0].names, vec!["秧秧"]);
         let ak = fetch_catalog(GAME_ARKNIGHTS, &get).unwrap();
-        assert_eq!(ak.len(), 1);
+        assert_eq!(ak.iter().map(|e| e.id.as_str()).collect::<Vec<_>>(), vec!["char_002_amiya", "char_124_kroos"], "3★ 也收（日服紀錄靠 ID 對名稱），1★ 與召喚物不收");
         assert_eq!(ak[0].url, format!("{AK_AVATAR}char_002_amiya.png"));
         assert_eq!(ak[0].rarity, 5);
         // 明日方舟資料表很大：每天的例行檢查改成一週一次

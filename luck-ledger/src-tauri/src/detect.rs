@@ -8,7 +8,7 @@
 //!
 //! 結果只用來決定側欄預設顯示哪些遊戲，不寫進資料庫、不送出去。
 
-use crate::games::{GAME_ARKNIGHTS, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_NTE, GAME_ORDER, GAME_SILVER, GAME_WUWA, GAME_ZZZ};
+use crate::games::{GAME_ARKNIGHTS, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_NTE, GAME_ORDER, GAME_PROMILIA, GAME_SILVER, GAME_WUWA, GAME_ZZZ};
 use serde::Serialize;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -64,6 +64,8 @@ const RULES: &[Rule] = &[
         local_low: &["Hypergryph\\Arknights", "Hypergryph\\明日方舟"],
     },
     Rule { game: GAME_NTE, names: &["异环", "異環", "neverness to everness"], except: &[], steam: &["Neverness to Everness"], local_low: &[] },
+    // 藍色星原：PC 版官方啟動器（安裝程式名稱）；Steam 資料夾名稱沒有核對，不列。
+    Rule { game: GAME_PROMILIA, names: &["蓝色星原", "藍色星原", "azur promilia"], except: &[], steam: &[], local_low: &[] },
 ];
 
 fn name_matches(r: &Rule, name: &str) -> bool {

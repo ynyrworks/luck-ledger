@@ -155,7 +155,7 @@
               {:else if g.game === "silverpalace"}
                 <button class="mini" onclick={() => go(`#/g/${g.game}/data`)} title="白銀之城要自己按「一鍵讀取」，不會自動執行">去讀取</button>
               {:else}
-                <button class="mini" onclick={() => go(`#/g/${g.game}/data`)} title={plan.reason}>{g.game === "endfield" || g.game === "arknights" ? "去登入" : gv?.sync === "importOnly" ? "去匯入" : "去設定"}</button>
+                <button class="mini" onclick={() => go(`#/g/${g.game}/data`)} title={plan.reason}>{g.game === "endfield" || g.game === "arknights" || g.game === "arknights_yostar" ? "去登入" : gv?.sync === "importOnly" ? "去匯入" : "去設定"}</button>
               {/if}
             </div>
           {/if}
@@ -191,8 +191,8 @@
             </div>
             <div class="side">
               <div class="luck">
-                <div class="row between"><span class="small muted lk" title={s.grade ? (s.gradePrimary ? `評價取自${s.gradePool}` : `主要卡池樣本不足，評價取自${s.gradePool}`) : ""}>運氣{s.grade && s.gradePool ? `・${s.gradePool}` : ""}</span>{#if s.grade}<span class="grade {s.grade.key}">{s.grade.label}</span>{:else}<span class="grade">樣本不足</span>{/if}</div>
-                {#if s.grade && s.luck != null}<LuckBar luck={s.luck} grade={s.grade.key} compact /><span class="small faint">贏過約 {s.luck.toFixed(0)}% 的理論抽卡者</span>{:else}<span class="small faint">出金三次以上才評價</span>{/if}
+                <div class="row between"><span class="small muted lk" title={s.grade ? (s.gradePrimary ? `評價取自${s.gradePool}` : `主要卡池樣本不足，評價取自${s.gradePool}`) : ""}>運氣{s.grade && s.gradePool ? `・${s.gradePool}` : ""}</span>{#if s.grade}<span class="grade {s.grade.key}">{s.grade.label}</span>{:else}<span class="grade">{gv?.rated === false ? "不評價" : "樣本不足"}</span>{/if}</div>
+                {#if s.grade && s.luck != null}<LuckBar luck={s.luck} grade={s.grade.key} compact /><span class="small faint">贏過約 {s.luck.toFixed(0)}% 的理論抽卡者</span>{:else}<span class="small faint">{gv?.rated === false ? "官方沒有公開機率" : "出金三次以上才評價"}</span>{/if}
               </div>
               <div class="kpis">
                 <div><b class="num"><CountUp value={s.total} /></b><span>總抽數</span></div>

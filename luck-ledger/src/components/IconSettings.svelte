@@ -4,7 +4,7 @@
   import { onMount } from "svelte";
   import { api } from "../lib/api";
   import { isOffline, nextStep } from "../lib/advice";
-  import { app, accountsOf, autoIcons, GAME_IDS, gameView, loadAllIcons, shownGames, onJobDone, refreshIconInfo, runningJob, saveSettings, toast } from "../lib/state.svelte";
+  import { app, accountsOf, autoIcons, GAME_IDS, gameView, iconGameOf, loadAllIcons, shownGames, onJobDone, refreshIconInfo, runningJob, saveSettings, toast } from "../lib/state.svelte";
   import type { IconGameResult } from "../lib/types";
   import Modal from "./Modal.svelte";
 
@@ -94,13 +94,16 @@
 
   <ul class="games">
     {#each shownGames() as g (g)}
-      {const st = $derived(app.icons[g])}
+      {const shared = $derived(iconGameOf(g) !== g)}
+      {const st = $derived(app.icons[iconGameOf(g)])}
       {const a = $derived(info?.games[g])}
       {const res = $derived(results?.find((r) => r.game === g))}
       <li style:--gc={`var(--g-${g})`}>
         <i class="dot" aria-hidden="true"></i>
         <span class="nm">{short(g)}</span>
-        {#if !st?.available}
+        {#if shared}
+          <span class="small muted">和{short(iconGameOf(g))}共用同一份圖鑑</span>
+        {:else if !st?.available}
           <span class="small muted">沒有公開圖片來源</span>
         {:else}
           <span class="small">{#if st.cached}<span class="ok">✓</span> {st.cached} 張{st.total > st.cached ? `（圖鑑共 ${st.total}）` : ""}{:else}<span class="muted">{hasRecords(g) ? "還沒有" : "沒有紀錄，有了才會抓"}</span>{/if}</span>

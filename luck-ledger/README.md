@@ -89,11 +89,12 @@ src-tauri/src/
   hoyo.rs diskcache.rs   絕區零／星穹鐵道／原神同步
   wuwa.rs       鳴潮：從記錄檔或貼上的網址讀紀錄網址、同步
   arknights.rs  明日方舟（國服）：鷹角通行證登入、尋訪紀錄同步
+  yostar.rs     明日方舟日英韓服：Yostar 帳號中心的尋訪紀錄（登入視窗在 commands.rs）
   detect.rs     偵測這台電腦裝了哪些遊戲（只查安裝位置，不連線）
   gameprefs.rs  側欄的遊戲清單（顯示、順序、隱藏，存在 games.json）
   silver.rs     白銀之城匯入、直讀、一鍵讀取
   silver_names.rs 白銀之城物品名稱對照（各語系名稱 → 穩定識別與繁中名）
-  imports.rs    UIGF、HoYo.Gacha、異環匯出檔、CSV 匯出與匯回
+  imports.rs    UIGF、HoYo.Gacha、異環匯出檔、AP-Url（藍色星原）、CSV 匯出與匯回
   icons.rs      圖片目錄與下載快取
   jobs.rs       背景工作、進度、取消；寫入紀錄的工作一次只跑一個，程式更新時暫停
   autosync.rs   開啟時自動更新紀錄：決定要更新哪些帳號

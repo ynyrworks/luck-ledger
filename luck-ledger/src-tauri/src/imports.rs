@@ -2,7 +2,7 @@
 //! 匯入一律先完整解析驗證，通過後才在單一交易內寫入；HoYo 資料庫只讀複本，原檔不會被開啟。
 
 use crate::db::{ImportResult, Store};
-use crate::games::{game_of, pool_type_name, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_NTE, GAME_SILVER, GAME_ZZZ};
+use crate::games::{game_of, pool_type_name, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_NTE, GAME_PROMILIA, GAME_SILVER, GAME_ZZZ};
 use crate::hoyo::genshin_fix;
 use crate::migrate::ReadOnlyCopy;
 use crate::record::ImportRow;
@@ -225,6 +225,209 @@ pub fn import_nte(store: &Store, path: &Path) -> Result<ImportResult, String> {
     Ok(res)
 }
 
+/// 藍色星原：AP-Url（33kurumi/AP-Url，MIT）的帳號檔 records.json（schema = lsxy-gacha-ocr），
+/// 或它的「JSON 新增導入」格式（data/templates/json-import-example.json）。只照公開格式寫讀取器，沒有用它的程式碼。
+///
+/// - AP-Url 以 OCR 讀遊戲畫面，時間只到分鐘、沒有唯一 ID。編號用「卡池內同一分鐘的第幾抽」：
+///   `YYYYMMDDHHMM-NN`，NN 依抽卡先後（有 draw_index 用它，沒有就照檔案順序）。
+/// - 待確認的列（星級沒有證據、五星判定衝突、沒有時間或不認得的卡池）不寫入，只計入略過並說明原因；
+///   它們仍佔住同一分鐘裡的位置，之後在 AP-Url 核對好重新匯入時，編號不會錯開。
+/// - 名稱待確認（suspect）的列照樣寫入：位置與星級可信，只是名稱可能是錯字。
+/// - 時間照 AP-Url 的寫法視為 UTC+8。
+pub const PROMILIA_UID: &str = "promilia-import";
+
+#[derive(Debug, Default, PartialEq)]
+pub struct ApUrlParsed {
+    pub rows: Vec<ImportRow>,
+    /// 原因 → 筆數
+    pub pending: BTreeMap<String, i64>,
+    /// 名稱待確認但已寫入的筆數
+    pub suspect: i64,
+}
+
+fn apurl_pool(raw: &str) -> Option<&'static str> {
+    match raw.trim() {
+        "弦定观测" | "弦定觀測" | "limited" => Some("limited"),
+        "羁点观测" | "羈點觀測" | "bond" => Some("bond"),
+        "角色常驻" | "角色常駐" | "standard" => Some("standard"),
+        "灵子常驻" | "靈子常駐" | "spirit" => Some("spirit"),
+        "新手观测" | "新手觀測" | "beginner" => Some("beginner"),
+        _ => None,
+    }
+}
+
+fn apurl_stars(v: &Value) -> Option<i32> {
+    let t = match v {
+        Value::Number(n) => n.as_i64()?.to_string(),
+        Value::String(s) => s.trim().to_uppercase(),
+        _ => return None,
+    };
+    let n = match t.as_str() {
+        "SSR" => 5,
+        "SR" => 4,
+        "R" => 3,
+        _ if !t.is_empty() && t.chars().all(|c| c == '★' || c == '⭐') => t.chars().count() as i32,
+        _ => t.trim_end_matches(['星', '★']).trim().parse().ok()?,
+    };
+    (3..=5).contains(&n).then_some(n)
+}
+
+/// 「2026-11-28 02:48」（可帶秒）→ (分鐘鍵 202611280248, 毫秒，UTC+8)。
+fn apurl_time(raw: &str) -> Option<(String, i64)> {
+    let t = raw.trim().replace('/', "-");
+    let nd = NaiveDateTime::parse_from_str(&t, "%Y-%m-%d %H:%M").or_else(|_| NaiveDateTime::parse_from_str(&t, "%Y-%m-%d %H:%M:%S")).ok()?;
+    let tz = FixedOffset::east_opt(8 * 3600)?;
+    let ms = nd.and_local_timezone(tz).single()?.timestamp_millis();
+    Some((nd.format("%Y%m%d%H%M").to_string(), ms))
+}
+
+pub fn parse_apurl(data: &[u8]) -> Result<ApUrlParsed, String> {
+    let data = data.strip_prefix(b"\xEF\xBB\xBF").unwrap_or(data);
+    let f: Value = serde_json::from_slice(data).map_err(|e| format!("AP-Url 檔案格式錯誤：{e}"))?;
+    let (list, uid) = match &f {
+        Value::Array(a) => (a.clone(), String::new()),
+        Value::Object(_) => {
+            if let Some(sc) = f["schema"].as_str() {
+                if sc != "lsxy-gacha-ocr" {
+                    return Err(format!("這不是 AP-Url 的紀錄檔（schema 是 {sc}）"));
+                }
+            }
+            let list = f["records"].as_array().ok_or("找不到 records 紀錄陣列；請選 AP-Url 帳號資料夾裡的 records.json，或它的 JSON 匯入格式")?;
+            (list.clone(), flex(&f["uid"]).unwrap_or_default())
+        }
+        _ => return Err("檔案最外層應該是物件或陣列".into()),
+    };
+    if !uid.is_empty() && !(uid.len() <= 32 && uid.chars().all(|c| c.is_ascii_digit())) {
+        return Err("檔案裡的 UID 不是 1～32 位數字".into());
+    }
+    let uid = if uid.is_empty() { PROMILIA_UID.to_string() } else { uid };
+    if list.len() > 200_000 {
+        return Err("紀錄超過 200000 筆，請分開匯入".into());
+    }
+    struct Slot {
+        pool: &'static str,
+        minute: String,
+        ms: i64,
+        order: (i64, usize),
+        row: Option<ImportRow>,
+    }
+    let mut out = ApUrlParsed::default();
+    let mut pend = |why: &str| *out.pending.entry(why.to_string()).or_default() += 1;
+    let mut slots: Vec<Slot> = vec![];
+    let mut seen_suspect = 0;
+    for (i, it) in list.iter().enumerate() {
+        if !it.is_object() {
+            pend("不是紀錄物件");
+            continue;
+        }
+        let row_uid = flex(&it["uid"]).unwrap_or_default();
+        if !row_uid.is_empty() && row_uid != uid && uid != PROMILIA_UID {
+            return Err(format!("第 {} 筆的 UID 與檔案不同，請分帳號匯入", i + 1));
+        }
+        let cat = flex(&it["pool_category"]).unwrap_or_default();
+        let Some(pool) = apurl_pool(&cat) else {
+            pend("卡池分類不認得");
+            continue;
+        };
+        let Some((minute, ms)) = apurl_time(&flex(&it["time"]).unwrap_or_default()) else {
+            pend("沒有可用的時間");
+            continue;
+        };
+        let count = match flex(&it["count"]).unwrap_or_default().as_str() {
+            "" => 1,
+            c => c.parse::<usize>().ok().filter(|n| (1..=1000).contains(n)).ok_or_else(|| format!("第 {} 筆的 count 不是 1～1000", i + 1))?,
+        };
+        let draw = it["draw_index"].as_i64().unwrap_or(0);
+        let stars = apurl_stars(&it["stars"]);
+        let flag = |k: &str| it[k].as_bool().unwrap_or(false);
+        let name = flex(&it["name"]).unwrap_or_default();
+        let ok = stars.is_some() && !flag("rarity_unverified") && !flag("gold_conflict") && !name.is_empty();
+        if !ok {
+            pend(if name.is_empty() { "沒有名稱" } else { "星級待確認" });
+        } else if flag("suspect") {
+            seen_suspect += count as i64;
+        }
+        for _ in 0..count {
+            let row = ok.then(|| {
+                let raw = serde_json::json!({
+                    "pool_category": it["pool_category"], "pool_name": it["pool_name"], "time": it["time"], "name": it["name"],
+                    "type": it["type"], "stars": it["stars"], "draw_index": it["draw_index"], "suspect": it["suspect"], "source": it["source"],
+                });
+                ImportRow {
+                    game: GAME_PROMILIA.into(),
+                    uid: uid.clone(),
+                    native_type: pool.into(),
+                    pool_id: flex(&it["pool_name"]).unwrap_or_default(),
+                    record_id: String::new(),
+                    item_id: String::new(),
+                    name: name.clone(),
+                    item_type: flex(&it["type"]).unwrap_or_default(),
+                    lang: "zh-cn".into(),
+                    time_raw: flex(&it["time"]).unwrap_or_default(),
+                    time_ms: ms,
+                    rank: stars.unwrap_or(0),
+                    count: 1,
+                    raw: raw.to_string(),
+                }
+            });
+            slots.push(Slot { pool, minute: minute.clone(), ms, order: (draw, i), row });
+        }
+    }
+    out.suspect = seen_suspect;
+    // 每個卡池判斷檔案順序是新到舊還是舊到新（AP-Url 與它的範例都是新的在前）。
+    let mut newest_first: BTreeMap<&str, bool> = BTreeMap::new();
+    for pool in ["limited", "bond", "standard", "spirit", "beginner"] {
+        let ts: Vec<i64> = slots.iter().filter(|s| s.pool == pool).map(|s| s.ms).collect();
+        newest_first.insert(pool, !matches!((ts.first(), ts.last()), (Some(a), Some(b)) if a < b));
+    }
+    let mut groups: BTreeMap<(&str, String), Vec<usize>> = BTreeMap::new();
+    for (k, s) in slots.iter().enumerate() {
+        groups.entry((s.pool, s.minute.clone())).or_default().push(k);
+    }
+    for ((pool, minute), mut idx) in groups {
+        let all_drawn = idx.iter().all(|&k| slots[k].order.0 > 0);
+        if all_drawn {
+            idx.sort_by_key(|&k| slots[k].order);
+        } else if newest_first[pool] {
+            idx.reverse();
+        }
+        for (n, k) in idx.into_iter().enumerate() {
+            if let Some(mut r) = slots[k].row.take() {
+                r.record_id = format!("{minute}-{:02}", n + 1);
+                out.rows.push(r);
+            }
+        }
+    }
+    if out.rows.is_empty() && out.pending.is_empty() {
+        return Err("檔案裡沒有紀錄".into());
+    }
+    Ok(out)
+}
+
+/// 匯入 AP-Url 檔案；回傳結果與要提醒使用者的事項。
+pub fn import_apurl(store: &Store, path: &Path) -> Result<(ImportResult, Vec<String>), String> {
+    let data = std::fs::read(path).map_err(|_| "找不到或無法讀取檔案".to_string())?;
+    if data.len() > 128 << 20 {
+        return Err("檔案過大".into());
+    }
+    let p = parse_apurl(&data)?;
+    let mut res = ImportResult::default();
+    let mut notes = vec![];
+    let pending: i64 = p.pending.values().sum();
+    if pending > 0 {
+        res.skipped.insert(GAME_PROMILIA.into(), pending);
+        let why: Vec<String> = p.pending.iter().map(|(k, v)| format!("{k} {v} 筆")).collect();
+        notes.push(format!("有 {pending} 筆待確認，沒有匯入（{}）。請先在 AP-Url 核對後再匯入一次，已匯入的不會重複。", why.join("、")));
+    }
+    if p.suspect > 0 {
+        notes.push(format!("有 {} 筆名稱在 AP-Url 標示待確認，已照原樣匯入，名稱可能有錯字。", p.suspect));
+    }
+    if !p.rows.is_empty() {
+        store.import_rows(&p.rows, "apurl", &mut res).map_err(|e| format!("寫入失敗，未寫入任何資料：{e}"))?;
+    }
+    Ok((res, notes))
+}
+
 /// 試算表公式注入防護：開頭為 = + - @ 的欄位前加單引號。
 fn cell(s: &str) -> String {
     if s.starts_with(['=', '+', '-', '@', '\t', '\r']) {
@@ -416,6 +619,56 @@ mod tests {
         let t = String::from_utf8(b).unwrap();
         assert!(t.contains("'=cmd"), "{t}");
         assert!(import_backup_csv(&s, acc.id, &p).unwrap_err().contains("白銀之城"));
+    }
+
+    #[test]
+    fn apurl_records_and_example() {
+        // AP-Url 帳號檔：新的在前；同一分鐘兩抽用 draw_index 排先後；待確認的列略過但佔位置
+        let doc = r#"{"schema":"lsxy-gacha-ocr","schema_version":1,"uid":"123456789","records":[
+          {"pool_category":"弦定观测","time":"2026-11-28 02:48","name":"涂山小玉","type":"角色","stars":5,"pool_name":"桃笺为契","draw_index":12,"source":"ocr"},
+          {"pool_category":"弦定观测","time":"2026-11-28 02:48","name":"枫糖","type":"角色","stars":4,"draw_index":11,"suspect":true},
+          {"pool_category":"弦定观测","time":"2026-11-28 02:48","name":"某灵子","type":"灵子","stars":0,"draw_index":10,"rarity_unverified":true},
+          {"pool_category":"灵子常驻","time":"2026-11-27 10:00","name":"魂引","type":"灵子","stars":"3星"},
+          {"pool_category":"未知分类","time":"2026-11-27 10:00","name":"x","stars":3}
+        ]}"#;
+        let p = parse_apurl(doc.as_bytes()).unwrap();
+        assert_eq!(p.rows.len(), 3);
+        let id = |n: &str| p.rows.iter().find(|r| r.name == n).unwrap().record_id.clone();
+        assert_eq!(id("枫糖"), "202611280248-02", "待確認的第 10 抽佔第 1 個位置");
+        assert_eq!(id("涂山小玉"), "202611280248-03");
+        assert_eq!(id("魂引"), "202611271000-01");
+        assert_eq!(p.rows.iter().find(|r| r.name == "涂山小玉").unwrap().rank, 5);
+        assert_eq!(p.pending.get("星級待確認"), Some(&1));
+        assert_eq!(p.pending.get("卡池分類不認得"), Some(&1));
+        assert_eq!(p.suspect, 1);
+        // UTC+8：2026-11-28 02:48 = 2026-11-27T18:48Z
+        assert_eq!(p.rows.iter().find(|r| r.name == "涂山小玉").unwrap().time_ms, 1_795_805_280_000);
+
+        // 匯入範例格式（沒有 draw_index，新的在前）＋ count
+        let ex = r#"{"uid":"123456789","records":[
+          {"pool_category":"羁点观测","time":"2026-11-28 02:47","name":"魂引","type":"灵子","stars":3,"count":2},
+          {"pool_category":"羁点观测","time":"2026-11-28 02:47","name":"星砂","type":"灵子","stars":"SR"}
+        ]}"#;
+        let q = parse_apurl(ex.as_bytes()).unwrap();
+        let ids: Vec<(String, String)> = q.rows.iter().map(|r| (r.record_id.clone(), r.name.clone())).collect();
+        assert_eq!(ids, vec![("202611280247-01".into(), "星砂".into()), ("202611280247-02".into(), "魂引".into()), ("202611280247-03".into(), "魂引".into())]);
+        assert!(parse_apurl(br#"{"schema":"other","records":[]}"#).is_err());
+        assert!(parse_apurl(br#"{"uid":"abc","records":[]}"#).is_err(), "UID 只能是數字");
+
+        // 寫入：重複匯入不會多；之後核對好的那一抽補進原位
+        let (_d, s) = crate::db::tests::temp_store();
+        let dir = tempfile::tempdir().unwrap();
+        let f = dir.path().join("records.json");
+        std::fs::write(&f, doc).unwrap();
+        let (r, notes) = import_apurl(&s, &f).unwrap();
+        assert_eq!(r.added.get(GAME_PROMILIA), Some(&3));
+        assert_eq!(r.skipped.get(GAME_PROMILIA), Some(&2));
+        assert!(notes.iter().any(|n| n.contains("待確認")));
+        assert_eq!(import_apurl(&s, &f).unwrap().0.added.get(GAME_PROMILIA), None);
+        std::fs::write(&f, doc.replace(r#""stars":0,"draw_index":10,"rarity_unverified":true"#, r#""stars":3,"draw_index":10"#)).unwrap();
+        assert_eq!(import_apurl(&s, &f).unwrap().0.added.get(GAME_PROMILIA), Some(&1));
+        let acc = s.accounts().unwrap().into_iter().find(|a| a.game == GAME_PROMILIA).unwrap();
+        assert_eq!((acc.uid.as_str(), acc.pull_count), ("123456789", 4));
     }
 
     #[test]

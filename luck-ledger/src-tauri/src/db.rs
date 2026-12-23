@@ -216,6 +216,25 @@ impl Store {
         Ok(c.last_insert_rowid())
     }
 
+    /// 找出或建立 (game, server, uid) 帳號：同一款遊戲不同伺服器（明日方舟日／英／韓服）分開存。
+    pub fn ensure_server_account(&self, game: &str, server: &str, uid: &str) -> DbResult<i64> {
+        let uid = uid.trim();
+        if uid.is_empty() || server.is_empty() {
+            return Err("沒有 uid 或伺服器，無法建立帳號".into());
+        }
+        let c = self.conn();
+        let found: Option<i64> = c
+            .query_row("SELECT id FROM accounts WHERE game=? AND uid=? AND role_id=? AND server=?", params![game, uid, server, server], |x| x.get(0))
+            .optional()
+            .map_err(sql_err)?;
+        if let Some(id) = found {
+            return Ok(id);
+        }
+        // role_id 放伺服器代號：UNIQUE(game, uid, role_id) 讓不同伺服器的同一個 uid 各自一個帳號
+        c.execute("INSERT INTO accounts(game, server, uid, role_id, created_at) VALUES(?,?,?,?,?)", params![game, server, uid, server, now()]).map_err(sql_err)?;
+        Ok(c.last_insert_rowid())
+    }
+
     /// 保存（DPAPI 加密）或清除帳號 token。
     pub fn set_token(&self, id: i64, account_token: &str) -> DbResult<()> {
         let enc: Option<Vec<u8>> = if account_token.is_empty() { None } else { Some(crate::dpapi::protect(account_token.as_bytes())?) };

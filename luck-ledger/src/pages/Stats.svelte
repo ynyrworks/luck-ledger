@@ -113,8 +113,13 @@
           {#if !head.primary && pools[0] && pools[0].poolType !== head.poolType}<div class="small faint">{pools[0].name}樣本不足，改看這個池</div>{/if}
         {:else}
           <div class="small muted">運氣評價</div>
-          <div class="big"><span class="grade">樣本不足</span></div>
-          <div class="small muted">至少 3 次完整間隔才評價</div>
+          {#if gv?.rated === false}
+            <div class="big"><span class="grade">不評價</span></div>
+            <div class="small muted">官方沒有公開機率</div>
+          {:else}
+            <div class="big"><span class="grade">樣本不足</span></div>
+            <div class="small muted">至少 3 次完整間隔才評價</div>
+          {/if}
         {/if}
       </div>
       <div class="mid">

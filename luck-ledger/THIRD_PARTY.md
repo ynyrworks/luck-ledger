@@ -32,6 +32,17 @@
 
 機率與保底：原神依遊戲內祈願詳情公示、鳴潮依遊戲內喚取說明（經萌娘百科「鳴潮/喚取」轉錄核對）、明日方舟依遊戲內尋訪說明；異環沒有公開機率，不評價。新遊戲沒有「玩家平均」。
 
+## 0.4.0 新遊戲：參考來源（2026-12-23 讀取）
+
+| 遊戲 | 參考 | 授權 | 怎麼用 |
+|---|---|---|---|
+| 明日方舟（日、英、韓服） | [arknights-gacha/Arknights-Global-Gacha-Helper-App](https://github.com/arknights-gacha/Arknights-Global-Gacha-Helper-App) | MIT | 只參考公開行為：三服帳號中心的主機、登入後呼叫的 `/api/user/game-list`、`/api/game/gacha-types`、`/api/game/gachas` 與分頁參數。程式自己寫 |
+| 明日方舟（日、英、韓服） | [arknights-gacha/Arknights-Global-Gacha-Analyze](https://github.com/arknights-gacha/Arknights-Global-Gacha-Analyze) | MIT | 只參考回傳欄位的解讀（`at`、`charId`、`poolId`、稀有度）與卡池 ID 前綴的分類方式。程式自己寫 |
+| 明日方舟（日、英、韓服） | 三服帳號中心公開的前端程式（只讀公開檔，沒有登入、沒有送帳號請求） | 屬 Yostar | 交叉核對端點、`lang` 標頭、登入失效的錯誤碼 |
+| 藍色星原：旅謠 | [33kurumi/AP-Url](https://github.com/33kurumi/AP-Url) | MIT | 依它公開的紀錄檔（`lsxy-gacha-ocr` v1）與匯入 JSON 格式寫讀取器，沒有使用程式碼；它的名稱對照表只在測試用的假資料裡用過，沒有編進程式 |
+
+機率與保底：明日方舟日英韓服沿用遊戲內尋訪說明的規則（6★ 2%，50 抽後每抽 +2%），社群 wiki（arknights.wiki.gg，經搜尋結果引用）寫法一致；藍色星原官方只公布弦定觀測「第 71 抽起機率提升、第 90 抽必得限定 5★」（官方 TapTap 公告），沒有基礎機率，不評價。
+
 ## 名稱對照資料
 
 | 資料 | 來源 | 授權或使用條件 |
@@ -57,6 +68,8 @@ bhaoo/endfield-gacha、Silver Palace Pity、HoYo.Gacha 的介面、常見抽卡�
 | 鳴潮 | `api.encore.moe` 的繁中角色與武器圖鑑，圖片在 `api-v2.encore.moe`（robots.txt 允許；逐張間隔 0.3 秒） |
 | 明日方舟 | 繁中名：`raw.githubusercontent.com/ArknightsAssets/ArknightsGamedata` 的台服 `character_table.json`（約 20 MB，一週最多檢查一次）；頭像：`raw.githubusercontent.com/yuanyan3060/ArknightsGameResource`（AGPL-3.0；只下載圖片） |
 | 異環 | 沒有可靠的公開圖鑑，不下載 |
+| 明日方舟（日、英、韓服） | 和國服共用同一份圖鑑（用角色 ID 對應），不另外下載 |
+| 藍色星原：旅謠 | 沒有可靠的公開圖鑑，不下載 |
 
 遊戲圖片的著作權屬於各遊戲公司。README 的示範截圖含遊戲角色圖，版權同樣屬於各遊戲公司。
 

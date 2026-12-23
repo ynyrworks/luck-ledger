@@ -2,13 +2,13 @@
 //! 不在 log 或錯誤訊息中放 UID、token 或入口字串。
 
 use crate::db::{Account, Store};
-use crate::games::{self, GAME_ARKNIGHTS, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_ORDER, GAME_SILVER, GAME_WUWA, GAME_ZZZ};
+use crate::games::{self, GAME_ARKNIGHTS, GAME_ARKNIGHTS_YOSTAR, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_ORDER, GAME_SILVER, GAME_WUWA, GAME_ZZZ};
 use crate::http::RealSleep;
 use crate::icons::IconCache;
 use crate::jobs::{JobManager, JobState, Reporter};
 use crate::shell::{self, LaunchOpts, Settings, Shot};
 use crate::stats::{full_stats, PoolStats};
-use crate::{arknights, detect, endfield, gameprefs, hoyo, imports, migrate, players, silver, trend, up, updater, wuwa};
+use crate::{arknights, detect, endfield, gameprefs, hoyo, imports, migrate, players, silver, trend, up, updater, wuwa, yostar};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::path::{Path, PathBuf};
@@ -36,6 +36,8 @@ pub struct AppState {
     pub update: Mutex<UpdateRuntime>,
     /// 本機偵測到的遊戲（每次開啟偵測一次；使用者可要求重新偵測）
     pub detected: Mutex<Option<std::collections::BTreeMap<String, detect::Detected>>>,
+    /// 目前開著的 Yostar 登入視窗是哪一服
+    pub yostar_login: Mutex<Option<String>>,
 }
 
 #[derive(Default)]
@@ -499,6 +501,7 @@ pub fn start_sync(id: i64, u8_token: Option<String>, data_folder: Option<String>
                 };
                 arknights::sync(&store, &acc, &ep, ctx, &sl)?
             }
+            GAME_ARKNIGHTS_YOSTAR => yostar::sync_saved(&store, &acc, mock.as_deref(), &sl, ctx)?,
             _ => return Err("此遊戲不支援同步".into()),
         };
         Ok(json!({"added": n}))
@@ -557,6 +560,143 @@ pub fn arknights_login(token: String, st: State<AppState>) -> R<u64> {
         let ids = arknights::login(&store, &token, &ep, &sl)?;
         Ok(json!({"roles": ids.len(), "accountId": ids[0]}))
     })
+}
+
+// ───────── 明日方舟日／英／韓服：Yostar 帳號中心登入視窗 ─────────
+//
+// 視窗不在 capabilities 裡（只有 main 有權限），所以頁面拿不到任何 command；
+// 導覽只能停在該服帳號中心，另開視窗一律擋下；WebView2 資料放在獨立資料夾。
+
+pub const YOSTAR_LABEL: &str = "yostar-login";
+pub const YOSTAR_PROFILE: &str = "WebView2-yostar";
+/// 清除登入時 WebView2 還鎖著資料夾：下次開啟程式、建立任何視窗前再刪
+pub const YOSTAR_CLEAR_PENDING: &str = "yostar-clear-pending";
+
+fn yostar_base(st: &AppState, sv: yostar::Server) -> String {
+    st.opts.mock().map(|m| m.trim_end_matches('/').to_string()).unwrap_or_else(|| sv.base.to_string())
+}
+
+fn yostar_window(app: &AppHandle, st: &AppState, sv: yostar::Server, url: &str, visible: bool) -> R<WebviewWindow> {
+    use tauri::{WebviewUrl, WebviewWindowBuilder};
+    let base = yostar_base(st, sv);
+    let allow = base.clone();
+    let url: tauri::Url = url.parse().map_err(|_| "網址格式錯誤".to_string())?;
+    let mut b = WebviewWindowBuilder::new(app, YOSTAR_LABEL, WebviewUrl::External(url))
+        .title(format!("登入 Yostar 帳號中心（{}）— 歐非手帳", sv.label))
+        .inner_size(520.0, 780.0)
+        .visible(visible)
+        .data_directory(st.data_dir.join(YOSTAR_PROFILE))
+        .on_navigation(move |u| yostar::navigation_allowed(&allow, u))
+        .on_new_window(|_, _| tauri::webview::NewWindowResponse::Deny);
+    if st.opts.offscreen {
+        b = b.position(-30000.0, 0.0).skip_taskbar(true);
+    }
+    if st.opts.no_focus || st.opts.offscreen {
+        b = b.focused(false);
+    }
+    b.build().map_err(|e| format!("沒辦法開啟登入視窗：{e}"))
+}
+
+/// 開啟（或叫出）登入視窗。換服時先關掉舊的。
+#[tauri::command]
+pub async fn yostar_open(app: AppHandle, server: String, st: State<'_, AppState>) -> R<()> {
+    let sv = yostar::server(&server).ok_or("不認得的伺服器")?;
+    if let Some(w) = app.get_webview_window(YOSTAR_LABEL) {
+        if st.yostar_login.lock().unwrap().as_deref() == Some(sv.code) {
+            let _ = w.show();
+            if !st.opts.no_focus && !st.opts.offscreen {
+                let _ = w.set_focus();
+            }
+            return Ok(());
+        }
+        let _ = w.destroy();
+    }
+    let base = yostar_base(&st, sv);
+    yostar_window(&app, &st, sv, &format!("{base}/"), true)?;
+    *st.yostar_login.lock().unwrap() = Some(sv.code.into());
+    Ok(())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct YostarStatus {
+    open: bool,
+    server: Option<String>,
+    /// 視窗停在帳號中心的 /user（已登入）
+    logged_in: bool,
+}
+
+/// 只看視窗目前的網址（本機），不連線。
+#[tauri::command]
+pub fn yostar_status(app: AppHandle, st: State<AppState>) -> YostarStatus {
+    let code = st.yostar_login.lock().unwrap().clone();
+    let Some(w) = app.get_webview_window(YOSTAR_LABEL) else {
+        return YostarStatus { open: false, server: code, logged_in: false };
+    };
+    let logged_in = match (code.as_deref().and_then(yostar::server), w.url()) {
+        (Some(sv), Ok(u)) => yostar::looks_logged_in(&yostar_base(&st, sv), &u),
+        _ => false,
+    };
+    YostarStatus { open: true, server: code, logged_in }
+}
+
+/// 讀取登入視窗的 cookie，確認角色、保存登入（DPAPI）並更新紀錄。成功後關掉登入視窗。
+#[tauri::command]
+pub async fn yostar_read(app: AppHandle, st: State<'_, AppState>) -> R<u64> {
+    let code = st.yostar_login.lock().unwrap().clone().ok_or("請先開啟登入視窗")?;
+    let sv = yostar::server(&code).ok_or("不認得的伺服器")?;
+    if let Some(m) = st.opts.sim() {
+        return sim_job(&st, m, "login", &format!("加入明日方舟（{}）", sv.label), GAME_ARKNIGHTS_YOSTAR, 0);
+    }
+    let w = app.get_webview_window(YOSTAR_LABEL).ok_or("登入視窗已經關閉，請重新開啟")?;
+    let base = yostar_base(&st, sv);
+    let api_url: tauri::Url = format!("{base}/api/user/game-list").parse().map_err(|_| "網址格式錯誤".to_string())?;
+    let cookies = w.cookies_for_url(api_url).map_err(|_| "讀不到登入視窗的登入狀態".to_string())?;
+    let pairs: Vec<(String, String)> = cookies.iter().map(|c| (c.name().to_string(), c.value().to_string())).collect();
+    let header = yostar::cookie_header(&pairs);
+    if header.is_empty() {
+        return Err("還沒有登入完成：請在登入視窗登入後再按一次".into());
+    }
+    let store = st.store.clone();
+    let h = app.clone();
+    st.jobs.start("login", &format!("加入明日方舟（{}）", sv.label), GAME_ARKNIGHTS_YOSTAR, 0, move |ctx| {
+        let cancel = || ctx.cancelled();
+        let sl = RealSleep(&cancel);
+        let api = yostar::Api { client: crate::http::client(), base, lang: sv.lang, cookie: header, sleeper: &sl, gap: std::time::Duration::from_millis(300) };
+        let (id, n) = yostar::login_and_sync(&store, sv, &api, ctx)?;
+        if let Some(w) = h.get_webview_window(YOSTAR_LABEL) {
+            let _ = w.destroy();
+        }
+        Ok(json!({"accountId": id, "added": n}))
+    })
+}
+
+/// 清除 Yostar 登入：關掉登入視窗、清掉保存的 cookie、刪除登入視窗的瀏覽資料。
+#[tauri::command]
+pub async fn yostar_clear(app: AppHandle, st: State<'_, AppState>) -> R<String> {
+    for a in st.store.accounts()?.into_iter().filter(|a| a.game == GAME_ARKNIGHTS_YOSTAR) {
+        st.store.clear_token(a.id)?;
+    }
+    let dir = st.data_dir.join(YOSTAR_PROFILE);
+    if dir.exists() {
+        // 開著（或暫時開一個看不見的）視窗，請 WebView2 自己清掉 cookie 與快取，再關掉
+        let w = match app.get_webview_window(YOSTAR_LABEL) {
+            Some(w) => Some(w),
+            None => yostar_window(&app, &st, yostar::SERVERS[0], "about:blank", false).ok(),
+        };
+        if let Some(w) = w {
+            let _ = w.clear_all_browsing_data();
+            let _ = w.destroy();
+        }
+        *st.yostar_login.lock().unwrap() = None;
+        std::thread::sleep(std::time::Duration::from_millis(500));
+        if std::fs::remove_dir_all(&dir).is_err() && dir.exists() {
+            let _ = std::fs::write(st.data_dir.join(YOSTAR_CLEAR_PENDING), b"1");
+            return Ok("已清除保存的登入與瀏覽資料；登入視窗的資料夾會在下次開啟程式時刪除".into());
+        }
+    }
+    let _ = std::fs::remove_file(st.data_dir.join(YOSTAR_CLEAR_PENDING));
+    Ok("已清除保存的登入與登入視窗的瀏覽資料".into())
 }
 
 // ───────── 遊戲清單（顯示、順序、偵測） ─────────
@@ -672,6 +812,7 @@ pub async fn pick_file(app: AppHandle, kind: String, st: State<'_, AppState>) ->
         "uigf" => d.add_filter("UIGF JSON", &["json"]),
         "hoyo" | "go" | "tauri" => d.add_filter("SQLite 資料庫", &["db", "sqlite"]),
         "nte" => d.add_filter("異環匯出 JSON", &["json"]),
+        "apurl" => d.add_filter("AP-Url 紀錄（records.json）", &["json"]),
         "csv" => d.add_filter("本程式匯出的 CSV", &["csv"]),
         "text" => d.add_filter("文字或 JSON", &["csv", "txt", "json"]),
         _ => d,
@@ -711,6 +852,7 @@ pub fn import_file(kind: String, path: Option<String>, st: State<AppState>) -> R
         "uigf" => "匯入 UIGF",
         "hoyo" => "匯入 HoYo.Gacha 資料庫",
         "nte" => "匯入異環紀錄",
+        "apurl" => "匯入藍色星原紀錄",
         _ => return Err("未知的匯入格式".into()),
     };
     st.jobs.start("import", title, "", 0, move |ctx| {
@@ -718,6 +860,13 @@ pub fn import_file(kind: String, path: Option<String>, st: State<AppState>) -> R
         let res = match kind.as_str() {
             "uigf" => imports::import_uigf(&store, &PathBuf::from(path.ok_or("請選擇檔案")?))?,
             "nte" => imports::import_nte(&store, &PathBuf::from(path.ok_or("請選擇檔案")?))?,
+            "apurl" => {
+                let (res, notes) = imports::import_apurl(&store, &PathBuf::from(path.ok_or("請選擇檔案")?))?;
+                for n in notes {
+                    ctx.warn(&n);
+                }
+                res
+            }
             _ => imports::import_hoyo(&store, &path.map(PathBuf::from).unwrap_or_else(imports::default_hoyo_path))?,
         };
         ctx.added(res.added.values().sum());
@@ -875,10 +1024,15 @@ fn unix_now() -> i64 {
 /// 有紀錄的遊戲（紀錄多的排前面）與它們紀錄裡出現過的物品。物品只在本機用來判斷圖鑑有沒有缺。
 fn games_with_records(st: &AppState) -> R<Vec<crate::icons::GameItems>> {
     let mut counts: std::collections::BTreeMap<String, i64> = Default::default();
+    // 共用圖鑑的遊戲（明日方舟日／英／韓服用台服圖鑑）併到圖鑑那一款
+    let icon_game = |g: &str| games::game_of(g).map(|x| x.icon_game().to_string()).unwrap_or_else(|| g.to_string());
     for a in st.store.accounts()? {
-        *counts.entry(a.game).or_default() += a.pull_count;
+        *counts.entry(icon_game(&a.game)).or_default() += a.pull_count;
     }
-    let mut items = st.store.notable_items()?;
+    let mut items: std::collections::BTreeMap<String, Vec<(String, String)>> = Default::default();
+    for (g, v) in st.store.notable_items()? {
+        items.entry(icon_game(&g)).or_default().extend(v);
+    }
     let mut games: Vec<(String, i64)> = counts.into_iter().filter(|(_, n)| *n > 0).collect();
     games.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
     Ok(games.into_iter().map(|(g, _)| (g.clone(), items.remove(&g).unwrap_or_default())).collect())

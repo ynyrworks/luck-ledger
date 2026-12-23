@@ -1,6 +1,6 @@
 [package]
 name = "luck-ledger"
-version = "0.3.0"
+version = "0.4.0"
 description = "歐非手帳 LuckLedger：本機抽卡紀錄與運氣統計"
 edition = "2021"
 publish = false

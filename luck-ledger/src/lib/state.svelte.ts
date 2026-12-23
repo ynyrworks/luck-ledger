@@ -11,7 +11,7 @@ export type Tab = "stats" | "records" | "data";
 export interface Route { page: "overview" | "game" | "settings" | "games"; game: string; tab: Tab }
 
 /** 全部支援的遊戲（預設順序，與後端 games::GAME_ORDER 相同） */
-export const GAME_IDS = ["endfield", "zzz", "hsr", "silverpalace", "genshin", "wuwa", "arknights", "nte"] as const;
+export const GAME_IDS = ["endfield", "zzz", "hsr", "silverpalace", "genshin", "wuwa", "arknights", "arknights_yostar", "nte", "promilia"] as const;
 /** 0.2.2 以前就有的四款：遊戲清單還沒載入時先顯示這些，升級的使用者畫面不會跳動 */
 const LEGACY = ["endfield", "zzz", "hsr", "silverpalace"];
 
@@ -92,6 +92,7 @@ export function howToGet(id: string): string {
     case "wuwaLog": return "讀遊戲記錄檔裡的紀錄網址，或貼上網址";
     case "arknightsAccount": return "以鷹角網路通行證加入（國服）";
     case "silverRead": return "在遊戲登入後一鍵讀取";
+    case "yostarLogin": return "在程式開的 Yostar 帳號中心視窗登入（日／英／韓服）";
     case "importOnly": return "匯入其他工具的匯出檔";
     default: return "";
   }
@@ -213,7 +214,11 @@ export async function loadIcons(game: string, force = false) {
 }
 export const loadAllIcons = (force = false) => Promise.all(GAME_IDS.map((g) => loadIcons(g, force)));
 
+/** 圖鑑用的遊戲：明日方舟日／英／韓服沿用台服圖鑑（同一份角色 ID）。 */
+export const iconGameOf = (game: string) => gameView(game)?.iconGame || game;
+
 export function iconSrc(game: string, itemId: string | undefined, name: string): string {
+  game = iconGameOf(game);
   const st = app.icons[game];
   if (!st) return "";
   const f = (itemId && st.byId?.[itemId]) || st.byName?.[name];
@@ -223,7 +228,10 @@ export function iconSrc(game: string, itemId: string | undefined, name: string):
 /** 顯示用名稱：紀錄本身沒有名稱（或只有代號），或名稱裡沒有漢字（英文等其他語系）而圖鑑有中文名時，
  * 改用圖鑑裡的名稱（圖鑑第一個名稱是繁中）。只影響顯示，搜尋仍比對原名。 */
 export function displayName(game: string, itemId: string | undefined, name: string): string {
-  return pickName(name, itemId ? app.icons[game]?.names?.[itemId] : "", itemId);
+  const fromCatalog = itemId ? app.icons[iconGameOf(game)]?.names?.[itemId] : "";
+  // 紀錄是日、英、韓文（日文名也可能有漢字）：圖鑑有繁中名就一律用圖鑑的，對不到才保留原名
+  if (gameView(game)?.preferCatalogName && fromCatalog) return fromCatalog;
+  return pickName(name, fromCatalog, itemId);
 }
 
 export async function refreshIconInfo() {

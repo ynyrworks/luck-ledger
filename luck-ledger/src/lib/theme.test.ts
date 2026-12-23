@@ -26,7 +26,7 @@ describe("佈景", () => {
     it(`${theme}：兩套佈景的變數齊全`, () => {
       for (const k of ["--bg", "--panel", "--panel2", "--panel3", "--line", "--line-strong", "--text", "--text-dim", "--text-faint", "--accent", "--accent-ink", "--focus",
         "--ok", "--warn", "--danger", "--gold", "--purple", "--blue", "--gold-fill", "--purple-fill", "--blue-fill", "--danger-fill", "--ok-fill",
-        "--g-endfield", "--g-zzz", "--g-hsr", "--g-silverpalace", "--g-genshin", "--g-wuwa", "--g-arknights", "--g-nte"]) expect(t[k], `${theme} 缺少 ${k}`).toMatch(/^#/);
+        "--g-endfield", "--g-zzz", "--g-hsr", "--g-silverpalace", "--g-genshin", "--g-wuwa", "--g-arknights", "--g-nte", "--g-arknights_yostar", "--g-promilia"]) expect(t[k], `${theme} 缺少 ${k}`).toMatch(/^#/);
     });
 
     it(`${theme}：文字對比至少 4.5:1`, () => {
@@ -40,14 +40,14 @@ describe("佈景", () => {
     });
 
     it(`${theme}：圖表填色、遊戲主色與焦點外框至少 3:1`, () => {
-      for (const fg of ["--gold-fill", "--purple-fill", "--blue-fill", "--danger-fill", "--ok-fill", "--g-endfield", "--g-zzz", "--g-hsr", "--g-silverpalace", "--g-genshin", "--g-wuwa", "--g-arknights", "--g-nte", "--focus", "--line-strong"]) {
+      for (const fg of ["--gold-fill", "--purple-fill", "--blue-fill", "--danger-fill", "--ok-fill", "--g-endfield", "--g-zzz", "--g-hsr", "--g-silverpalace", "--g-genshin", "--g-wuwa", "--g-arknights", "--g-nte", "--g-arknights_yostar", "--g-promilia", "--focus", "--line-strong"]) {
         for (const bg of fg === "--line-strong" ? ["--bg"] : surfaces) {
           // 輸入框外框（line-strong）只要求看得出邊界
           expect(contrast(t[fg], t[bg]), `${theme} ${fg} on ${bg}`).toBeGreaterThanOrEqual(fg === "--line-strong" ? 1.5 : 3);
         }
       }
       // 遊戲徽章：主色底配 panel 色的字
-      for (const g of ["--g-endfield", "--g-zzz", "--g-hsr", "--g-silverpalace", "--g-genshin", "--g-wuwa", "--g-arknights", "--g-nte"]) expect(contrast(t["--panel"], t[g]), `${theme} 徽章 ${g}`).toBeGreaterThanOrEqual(3);
+      for (const g of ["--g-endfield", "--g-zzz", "--g-hsr", "--g-silverpalace", "--g-genshin", "--g-wuwa", "--g-arknights", "--g-nte", "--g-arknights_yostar", "--g-promilia"]) expect(contrast(t["--panel"], t[g]), `${theme} 徽章 ${g}`).toBeGreaterThanOrEqual(3);
     });
   }
 });

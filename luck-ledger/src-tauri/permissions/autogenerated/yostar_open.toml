@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yostar-open"
+description = "Enables the yostar_open command without any pre-configured scope."
+commands.allow = ["yostar_open"]
+
+[[permission]]
+identifier = "deny-yostar-open"
+description = "Denies the yostar_open command without any pre-configured scope."
+commands.deny = ["yostar_open"]

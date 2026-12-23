@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-yostar-read"
+description = "Enables the yostar_read command without any pre-configured scope."
+commands.allow = ["yostar_read"]
+
+[[permission]]
+identifier = "deny-yostar-read"
+description = "Denies the yostar_read command without any pre-configured scope."
+commands.deny = ["yostar_read"]

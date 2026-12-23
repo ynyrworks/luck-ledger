@@ -1,19 +1,19 @@
 <script lang="ts">
   // 更新與匯入：每款遊戲最常用的動作（更新／一鍵讀取）放最上面；
   // 手動貼上、舊資料匯入等進階方式收在「其他方式」裡。
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
   import { api } from "../lib/api";
   import { nextStep } from "../lib/advice";
-  import { app, bumpData, gameView, go, onJobDone, refreshAccounts, runningJob, selectAccount, startUpdate, toast } from "../lib/state.svelte";
+  import { app, bumpData, gameView, go, iconGameOf, onJobDone, refreshAccounts, runningJob, selectAccount, startUpdate, toast } from "../lib/state.svelte";
   import { fmtInt, fmtTs, maskUid, serverLabel } from "../lib/format";
-  import type { Account, ImportResult } from "../lib/types";
+  import type { Account, ImportResult, YostarStatus } from "../lib/types";
   import Modal from "../components/Modal.svelte";
   import MigrateCard from "../components/MigrateCard.svelte";
 
   let { game, account }: { game: string; account: Account | undefined } = $props();
   let gv = $derived(gameView(game));
   let accs = $derived(app.accounts.filter((a) => a.game === game));
-  let icon = $derived(app.icons[game]);
+  let icon = $derived(app.icons[iconGameOf(game)]);
   let syncing = $derived(!!runningJob("sync", game, account?.id));
   const fail = (title: string, e: unknown, kind = "sync") => {
     const m = (e as Error).message;
@@ -66,9 +66,9 @@
   let manToken = $state("");
   const LOGIN = { gryphline: "https://user.gryphline.com/", hypergryph: "https://user.hypergryph.com/" } as Record<string, string>;
   const TOKEN = { gryphline: "https://web-api.gryphline.com/cookie_store/account_token", hypergryph: "https://web-api.hypergryph.com/account/info/hg" } as Record<string, string>;
-  let hasLogin = $derived(game === "endfield" || game === "arknights");
+  let hasLogin = $derived(game === "endfield" || game === "arknights" || game === "arknights_yostar");
   let loginProvider = $derived(game === "arknights" ? "hypergryph" : provider);
-  let needLogin = $derived((game === "endfield" || game === "arknights") && (!account || !account.hasToken));
+  let needLogin = $derived(hasLogin && (!account || !account.hasToken));
   async function login() {
     try {
       if (game === "arknights") await api.arknightsLogin(accToken);
@@ -98,6 +98,57 @@
       fail("舊版資料沒有匯入", e, "import");
     }
   }
+
+  // ── 明日方舟日／英／韓服：程式開的 Yostar 帳號中心視窗 ──
+  let ysServer = $state("jp");
+  let ysStatus = $state<YostarStatus | null>(null);
+  let ysTimer: ReturnType<typeof setInterval> | undefined;
+  /** 這次開啟視窗後是否已經自動讀過一次（失敗不自動重試，避免一直打帳號中心） */
+  let ysTried = false;
+  let ysBusy = $derived(!!runningJob("login", game));
+  async function ysOpen() {
+    try {
+      await api.yostarOpen(ysServer);
+      ysTried = false;
+      ysPoll();
+    } catch (e) {
+      fail("沒辦法開啟登入視窗", e, "login");
+    }
+  }
+  /** 只問本機視窗停在哪個網址（不連線）；停到帳號中心的 /user 就自動讀一次。 */
+  function ysPoll() {
+    clearInterval(ysTimer);
+    ysTimer = setInterval(async () => {
+      try {
+        const s = await api.yostarStatus();
+        ysStatus = s;
+        if (!s.open) return clearInterval(ysTimer);
+        if (s.loggedIn && !ysTried && !ysBusy) {
+          ysTried = true;
+          await ysRead();
+        }
+      } catch {
+        clearInterval(ysTimer);
+      }
+    }, 1500);
+  }
+  async function ysRead() {
+    try {
+      await api.yostarRead();
+    } catch (e) {
+      fail("還不能讀取紀錄", e, "login");
+    }
+  }
+  async function ysClear() {
+    try {
+      toast(await api.yostarClear(), "ok");
+      ysStatus = null;
+      await refreshAccounts();
+    } catch (e) {
+      fail("沒有清除", e, "login");
+    }
+  }
+  onDestroy(() => clearInterval(ysTimer));
 
   // ── 原神、絕區零、星穹鐵道、鳴潮：讀遊戲快取或記錄檔 ──
   let dataFolder = $state("");
@@ -143,7 +194,7 @@
       fail("CSV 沒有匯入", e, "import");
     }
   }
-  async function importFile(kind: "uigf" | "hoyo" | "nte", useDefault = false) {
+  async function importFile(kind: "uigf" | "hoyo" | "nte" | "apurl", useDefault = false) {
     const p: string | null = useDefault ? hoyoDefault : await api.pickFile(kind).catch(() => null);
     if (!p) return;
     try {
@@ -302,6 +353,24 @@
       {/if}
       {#if gv?.retention}<p class="small faint">官方只保留{gv.retention}的紀錄，記得定期更新。</p>{/if}
     </section>
+  {:else if game === "arknights_yostar"}
+    <section class="card main" aria-label="更新紀錄">
+      {#if !needLogin && account}
+        <div class="hero">
+          <div>
+            <h2>更新紀錄</h2>
+            <p class="muted">按一下就會向 Yostar 帳號中心讀取尋訪紀錄，只會新增，不會改動已有的資料。</p>
+            <p class="small muted">{who(account)}・{account.lastSync ? `上次更新 ${fmtTs(account.lastSync)}` : "還沒更新過"}</p>
+          </div>
+          <button class="primary big" onclick={() => startUpdate(account)} disabled={syncing}>{syncing ? "更新中…" : "更新紀錄"}</button>
+        </div>
+      {:else}
+        <h2>{account ? "重新登入後才能更新" : "加入帳號"}</h2>
+        <p class="muted">在程式開的 Yostar 帳號中心視窗自己登入一次，之後只要按「更新紀錄」。日服、國際服（英文）、韓服都可以，各自分開記。</p>
+        {@render yostarSteps()}
+      {/if}
+      {#if gv?.retention}<p class="small faint">官方只保留{gv.retention}的紀錄，記得定期更新。</p>{/if}
+    </section>
   {:else if gv?.sync === "importOnly"}
     <section class="card main" aria-label="匯入紀錄">
       <div class="hero">
@@ -310,11 +379,21 @@
           {#if game === "nte"}
             <p class="muted">用 NTE Gacha Exporter 匯出的 JSON（history.json）匯入，重複的自動略過。</p>
             <p class="small muted">異環沒有可以從本機讀取的紀錄網址，現有工具都要擷取遊戲封包；本程式不擷取封包，所以只做匯入。匯出檔沒有 UID，紀錄會放在同一個「匯入」帳號。</p>
+          {:else if game === "promilia"}
+            <p class="muted">用 AP-Url 的紀錄檔匯入：AP-Url 帳號資料夾裡的 records.json（AP-Url「設定 → 導入導出 → JSON 導出定位」會打開這個資料夾），或它的 JSON 匯入格式。重複的自動略過。</p>
+            <p class="small muted">藍色星原沒有可以從本機讀取的紀錄網址。AP-Url 是用截圖文字辨識（OCR）讀遊戲內「歷史記錄」頁的工具；本程式只讀它存下的檔案，不做 OCR、不讀記憶體、不攔截連線。AP-Url 標示星級待確認的紀錄不會匯入（會告訴你幾筆），在 AP-Url 核對好再匯入一次就會補上，已匯入的不會重複。</p>
           {/if}
         </div>
-        <button class="primary big" onclick={() => importFile("nte")}>選擇檔案…</button>
+        <button class="primary big" onclick={() => importFile(game === "promilia" ? "apurl" : "nte")}>選擇檔案…</button>
       </div>
-      <p class="small faint">這款遊戲沒有公開的機率與保底資料可以核對，只顯示次數，不給運氣評價。</p>
+      {#if game === "promilia"}
+        <div class="note small">
+          <p><b>風險：</b>AP-Url 的自動模式會模擬點擊遊戲畫面幫你翻頁；手動模式由你自己翻頁，比較保守。用哪一種、承擔多少風險由你自己判斷。<button class="link" onclick={() => api.openExternal("https://github.com/33kurumi/AP-Url").catch(() => {})}>AP-Url（GitHub）</button></p>
+        </div>
+        <p class="small faint">官方公告只寫弦定觀測 90 抽內必得限定五星（第 71 抽起機率遞增），沒有公布基礎機率，所以只顯示弦定觀測的保底計數，不給運氣評價；其他卡池只顯示次數。</p>
+      {:else}
+        <p class="small faint">這款遊戲沒有公開的機率與保底資料可以核對，只顯示次數，不給運氣評價。</p>
+      {/if}
     </section>
   {:else if game === "silverpalace"}
     <section class="card main" aria-label="讀取官方紀錄">
@@ -413,6 +492,13 @@
           {@render loginSteps()}
         </details>
       {/if}
+    {:else if game === "arknights_yostar"}
+      {#if !needLogin}
+        <details class="fold">
+          <summary>加入另一服的帳號，或重新登入</summary>
+          {@render yostarSteps()}
+        </details>
+      {/if}
     {:else if gv?.imports.includes("hoyo")}
       <details class="fold" open={!account}>
         <summary>匯入紀錄檔（HoYo.Gacha、UIGF）</summary>
@@ -505,6 +591,32 @@
   {#if game === "arknights"}
     <p class="small muted">連線：as.hypergryph.com（換取授權）、binding-api-account-prod.hypergryph.com（查綁定的角色）、ak.hypergryph.com（讀尋訪紀錄，每頁之間會稍等）。這不是官方提供的工具，官方仍可能限制，有帳號風險。做法參考 AceDroidX/arknights-gacha-export 公開的 API 說明，只參考行為、沒有使用其程式碼。</p>
   {/if}
+{/snippet}
+
+{#snippet yostarSteps()}
+  <div class="row">
+    <label>伺服器
+      <select bind:value={ysServer}>
+        <option value="jp">日服（account.yostar.co.jp）</option>
+        <option value="en">國際服・英文（account.yo-star.com）</option>
+        <option value="kr">韓服（account.yostar.kr）</option>
+      </select>
+    </label>
+  </div>
+  <ol class="steps">
+    <li><button onclick={ysOpen}>開啟登入視窗</button><span>在新視窗用 Yostar 帳號登入。帳號與驗證碼由你在官方頁面輸入，程式不讀取。</span></li>
+    <li>
+      <button class="primary" onclick={ysRead} disabled={!ysStatus?.open || ysBusy}>{ysBusy ? "讀取中…" : "讀取紀錄"}</button>
+      <span role="status">{ysStatus?.open ? (ysStatus.loggedIn ? "已登入，會自動開始讀取；沒有開始就按左邊。" : "登入完成後會自動開始；沒有開始就按左邊。") : "先開啟登入視窗。"}</span>
+    </li>
+  </ol>
+  <div class="note small">
+    <p><b>怎麼取得：</b>登入視窗只能停在該服的帳號中心網址，碰不到本程式的任何功能，也不能另開視窗（Google、Apple 等第三方登入在這裡不能用，請用信箱驗證碼登入）。登入後，程式讀取這個視窗對帳號中心的登入 cookie，向帳號中心讀取尋訪紀錄，也就是官方頁面「Game Info → Headhunting History」用的同一份資料；每頁之間會稍等，遇到限流（HTTP 429）會放慢重試。</p>
+    <p><b>保存與清除：</b>登入 cookie 用 Windows 的加密（DPAPI）存在這台電腦，給「更新紀錄」與開啟時自動更新用；登入視窗的瀏覽資料在資料夾 WebView2-yostar。過期時會請你重新登入。按下面的「清除 Yostar 登入」會一起刪掉。</p>
+    <p><b>帳號風險：</b>這不是官方提供的工具，官方仍可能限制。只讀官方頁面本來就會讀的資料，不改動遊戲、不讀記憶體。</p>
+    <p class="muted">做法參考 arknights-gacha/Arknights-Global-Gacha-Helper-App 與 Arknights-Global-Gacha-Analyze（MIT）公開的行為，並對照帳號中心公開的網頁程式；沒有使用它們的程式碼。</p>
+  </div>
+  <div class="row"><button class="ghost" onclick={ysClear}>清除 Yostar 登入</button></div>
 {/snippet}
 
 {#snippet hoyoImport(primary: boolean)}

@@ -17,6 +17,7 @@ export function nextStep(err: string, ctx: AdviceCtx): string {
   if (/過期|失效|expired|40100|重新登|沒有保存帳號 token|缺少 token/i.test(err)) {
     if (ctx.game === "silverpalace") return "授權已過期。回遊戲重新開一次破幕紀錄頁，再按一鍵讀取。";
     if (ctx.game === "endfield" || ctx.game === "arknights") return "登入已過期。到「更新與匯入」重新加入帳號就能繼續。";
+    if (ctx.game === "arknights_yostar") return "Yostar 登入已失效。到「更新與匯入」按「登入」，在帳號中心視窗重新登入一次就能繼續。";
     if (ctx.game === "wuwa") return "紀錄網址已過期。在遊戲裡重新開一次「喚取紀錄」頁，再回來按更新。";
     return "授權已過期。在遊戲內重新開一次抽卡紀錄頁，再回來按更新。";
   }
@@ -77,5 +78,6 @@ export function updatePlan(game: string, canSync: boolean, acc: { hasToken: bool
   if (!acc) return { auto: false, reason: "還沒有帳號" };
   if (!canSync) return { auto: false, reason: "只能匯入檔案，不支援直接更新" };
   if ((game === "endfield" || game === "arknights") && !acc.hasToken) return { auto: false, reason: "沒有保存登入，要重新加入帳號" };
+  if (game === "arknights_yostar" && !acc.hasToken) return { auto: false, reason: "沒有保存登入，要在帳號中心視窗重新登入" };
   return { auto: true, reason: "" };
 }

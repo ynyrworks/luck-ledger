@@ -1,7 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { fillTrend, fmtTs, maskUid, pct, pityClass, initial } from "./format";
+import { fillTrend, fmtTs, maskUid, pct, pityClass, initial, serverLabel } from "./format";
 
 describe("format", () => {
+  it("伺服器標示：明日方舟日／英／韓服分開，藍色星原是匯入檔", () => {
+    const a = (game: string, provider = "") => serverLabel({ game, provider, serverName: "", serverId: "" });
+    expect(a("arknights_yostar", "jp")).toBe("日服");
+    expect(a("arknights_yostar", "en")).toBe("國際服（英文）");
+    expect(a("arknights_yostar", "kr")).toBe("韓服");
+    expect(a("arknights")).toBe("國服");
+    expect(a("promilia")).toBe("匯入檔");
+  });
   it("fmtTs 保留伺服器原文的牆上時間", () => {
     expect(fmtTs("2025-03-04 05:06:07")).toBe("2025-03-04 05:06");
     expect(fmtTs("2023-04-27T10:00:00+08:00", true)).toBe("2023-04-27 10:00:00");

@@ -5,12 +5,12 @@
 //! 絕區零與星穹鐵道從遊戲快取讀網址，快取只會有最近開過紀錄頁的那個帳號。
 
 use crate::db::Account;
-use crate::games::{self, AutoMode, GAME_ARKNIGHTS, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_WUWA, GAME_ZZZ};
+use crate::games::{self, AutoMode, GAME_ARKNIGHTS, GAME_ARKNIGHTS_YOSTAR, GAME_ENDFIELD, GAME_GENSHIN, GAME_HSR, GAME_WUWA, GAME_ZZZ};
 use crate::shell::Settings;
 use chrono::NaiveDateTime;
 use serde::Serialize;
 
-pub const AUTO_GAMES: [&str; 6] = [GAME_ENDFIELD, GAME_ZZZ, GAME_HSR, GAME_GENSHIN, GAME_WUWA, GAME_ARKNIGHTS];
+pub const AUTO_GAMES: [&str; 7] = [GAME_ENDFIELD, GAME_ZZZ, GAME_HSR, GAME_GENSHIN, GAME_WUWA, GAME_ARKNIGHTS, GAME_ARKNIGHTS_YOSTAR];
 /// 距離上次成功更新不到這麼久就略過
 pub const MIN_GAP_SECS: i64 = 3600;
 
@@ -48,7 +48,7 @@ pub fn plan(settings: &Settings, accounts: &[Account], now: NaiveDateTime) -> Ve
             item(false, "不支援直接更新")
         } else if opt_in && acc.last_sync.trim().is_empty() {
             item(false, "還沒自己更新過一次")
-        } else if (g == GAME_ENDFIELD || g == GAME_ARKNIGHTS) && !acc.has_token {
+        } else if (g == GAME_ENDFIELD || g == GAME_ARKNIGHTS || g == GAME_ARKNIGHTS_YOSTAR) && !acc.has_token {
             item(false, "沒有保存登入，要重新加入帳號")
         } else if parse_local(&acc.last_sync).map(|t| (now - t).num_seconds() < MIN_GAP_SECS && (now - t).num_seconds() >= 0).unwrap_or(false) {
             item(false, "1 小時內更新過")

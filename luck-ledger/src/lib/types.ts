@@ -2,7 +2,7 @@
 
 export interface TierView { tier: number; rank: number; label: string }
 export interface CategoryView { nativeType: string; name: string; kind: string; pityMax: number }
-export type SyncKind = "endfieldAccount" | "hoyoCache" | "wuwaLog" | "arknightsAccount" | "silverRead" | "importOnly";
+export type SyncKind = "endfieldAccount" | "hoyoCache" | "wuwaLog" | "arknightsAccount" | "silverRead" | "yostarLogin" | "importOnly";
 export type AutoMode = "default" | "afterFirstManual" | "never";
 export interface GameView {
   id: string; name: string; short: string; canSync: boolean; categories: CategoryView[]; tiers: TierView[];
@@ -10,12 +10,18 @@ export interface GameView {
   sync: SyncKind;
   /** 開啟時自動更新：預設開、使用者自己更新成功一次後才加入、不自動 */
   auto: AutoMode;
-  /** 可以匯入的格式：uigf、hoyo、nte、csv（本程式匯出的 CSV） */
+  /** 可以匯入的格式：uigf、hoyo、nte、apurl、csv（本程式匯出的 CSV） */
   imports: string[];
   /** 官方保留多久 */
   retention: string;
   hasUp: boolean;
+  /** 圖片與繁中名用哪一款的圖鑑（明日方舟日／英／韓服用台服圖鑑） */
+  iconGame: string;
+  /** 紀錄名稱是日、英、韓文：有圖鑑繁中名就用圖鑑的 */
+  preferCatalogName: boolean; rated: boolean;
 }
+
+export interface YostarStatus { open: boolean; server: string | null; loggedIn: boolean }
 
 /** 側欄要顯示哪些遊戲（存在 games.json） */
 export interface GamePrefs { order: string[]; hidden: string[]; added: string[] }
