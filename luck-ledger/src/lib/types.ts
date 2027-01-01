@@ -150,4 +150,6 @@ export type ShotAction =
   /** 等「全部更新」或開啟時自動更新的佇列跑完（最多等這麼多毫秒） */
   | { waitUpdate: number }
   /** 模擬系統的「減少動態效果」 */
-  | { reducedMotion: boolean };
+  | { reducedMotion: boolean }
+  /** 等到畫面上出現符合的元件（最多等 ms 毫秒，預設 8000） */
+  | { waitFor: string; ms?: number };

@@ -54,6 +54,9 @@ cargo run --example demo -- <demo.json> <資料夾>                    # 把新�
 | `--perf-log <檔案>` | 前端就緒時寫入 `{"readyMs":N}` |
 | `--mock-base http://127.0.0.1:<埠>` | 只在 `--data-dir` 下有效：更新紀錄時終末地、米哈遊、鳴潮、明日方舟的請求都送到這個模擬伺服器，遊戲快取只在資料夾裡找（原神等讀 LocalLow 的遊戲改看資料夾裡的 `mock-locallow`）。在 `--data-dir` 下也不偵測這台電腦裝了哪些遊戲。開啟時自動更新紀錄在 `--data-dir` 下只有加了這個參數（或 `--simulate`）才會執行。測試資料夾可用 `LL_FIXTURE_DIR=<資料夾> cargo test make_autosync_fixture -- --ignored` 產生 |
 | `--update-test-base http://127.0.0.1:<埠>`、`--update-test-pubkey <檔案>` | 只在 `--data-dir` 下有效：程式更新改讀這個來源的 `latest.json`、用這把測試公鑰驗證。`--data-dir` 下沒有這兩個參數就不檢查更新 |
+| `--save-test <檔案\|資料夾\|cancel\|fail>` | 只在 `--data-dir` 下有效：分享卡片的「下載圖片」不開存檔對話框，直接存到這個檔案；給資料夾時依序存成 `01-預設檔名`、`02-…`；`cancel` 當作按取消；`fail` 真的寫到不存在的資料夾而失敗 |
+| `--clipboard-test <資料夾\|fail>` | 只在 `--data-dir` 下有效：「複製圖片」不碰真的剪貼簿，改把圖片（一樣先轉成剪貼簿格式檢查）存成資料夾裡的 `clipboard-N.png`；`fail` 一律複製失敗 |
+| `--open-log <檔案>` | 只在 `--data-dir` 下有效：分享按鈕要打開的網址逐行寫進這個檔案，不開瀏覽器 |
 | `--update-ready <檔案>` | 程式更新用（由套用更新的背景程序帶入）：畫面就緒時寫入這個檔案 |
 
 例：
@@ -99,11 +102,13 @@ src-tauri/src/
   jobs.rs       背景工作、進度、取消；寫入紀錄的工作一次只跑一個，程式更新時暫停
   autosync.rs   開啟時自動更新紀錄：決定要更新哪些帳號
   updater.rs    程式更新：檢查、下載、簽章驗證、換檔與失敗回復
+  share.rs      分享卡片：清掉 PNG 中繼資料、存檔、剪貼簿、社群分享網址（固定範本＋主機白名單）
   http.rs dpapi.rs
 src/
   App.svelte    外框與路由（#/、#/g/<遊戲>/<stats|records|data>、#/settings、#/games）
   app.css       兩套佈景的顏色變數、共用元件樣式、各遊戲底紋
   pages/ components/ charts/
   lib/          state（全域狀態、更新佇列、出金提示）、advice（錯誤的下一步、多久沒更新）、
-                records（紀錄篩選）、motion（動畫開關）、theme（佈景與對比）、shots（測試截圖腳本）
+                records（紀錄篩選）、motion（動畫開關）、theme（佈景與對比）、shots（測試截圖腳本）、
+                sharecard（分享卡片的內容）、sharedraw（用 Canvas 畫分享卡片）
 ```

@@ -972,6 +972,98 @@ pub async fn export_csv(app: AppHandle, id: i64, st: State<'_, AppState>) -> R<O
     Ok(Some(json!({"path": path.to_string_lossy(), "count": n})))
 }
 
+// ───────── 分享卡片 ─────────
+
+/// 前端用原始位元組（不是 JSON）送來的 PNG；先清掉中繼資料再用。
+fn share_png(req: &tauri::ipc::Request<'_>) -> R<Vec<u8>> {
+    match req.body() {
+        tauri::ipc::InvokeBody::Raw(b) => crate::share::clean_png(b).map(|(v, _, _)| v),
+        _ => Err("沒有收到圖片，請重新產生一次".into()),
+    }
+}
+
+fn share_header<'a>(req: &'a tauri::ipc::Request<'_>, k: &str) -> &'a str {
+    req.headers().get(k).and_then(|v| v.to_str().ok()).unwrap_or("")
+}
+
+/// 下載圖片：讓使用者選位置存成 PNG。按取消回傳 None。
+#[tauri::command]
+pub async fn share_save(app: AppHandle, request: tauri::ipc::Request<'_>, st: State<'_, AppState>) -> R<Option<String>> {
+    use tauri_plugin_dialog::DialogExt;
+    let png = share_png(&request)?;
+    let name = crate::share::file_name(share_header(&request, "x-game"), share_header(&request, "x-layout"), &chrono::Local::now().format("%Y%m%d").to_string())?;
+    let mut path = match st.opts.save_test() {
+        Some("cancel") => return Ok(None),
+        // 寫到不存在的資料夾：真的走一次寫入失敗
+        Some("fail") => st.data_dir.join("不存在的資料夾").join(&name),
+        // 資料夾：依序存成 01-預設檔名、02-…（一次跑多張截圖用）
+        Some(p) if Path::new(p).is_dir() => Path::new(p).join(format!("{:02}-{name}", SAVE_TEST_N.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1)),
+        Some(p) => PathBuf::from(p),
+        None => {
+            let d = app.dialog().file().set_title("下載分享圖片").set_file_name(&name).add_filter("PNG 圖片", &["png"]);
+            let picked = tauri::async_runtime::spawn_blocking(move || d.blocking_save_file()).await.map_err(|e| e.to_string())?;
+            match picked.and_then(|p| p.into_path().ok()) {
+                Some(p) => p,
+                None => return Ok(None),
+            }
+        }
+    };
+    if !path.extension().is_some_and(|e| e.eq_ignore_ascii_case("png")) {
+        path.as_mut_os_string().push(".png");
+    }
+    let p2 = path.clone();
+    tauri::async_runtime::spawn_blocking(move || std::fs::write(&p2, &png)).await.map_err(|e| e.to_string())?.map_err(|e| crate::share::io_text(&e))?;
+    Ok(Some(path.to_string_lossy().into_owned()))
+}
+
+static CLIPBOARD_TEST_N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+static SAVE_TEST_N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// 複製圖片到剪貼簿。失敗一定回傳錯誤（畫面不能顯示成功）。
+#[tauri::command]
+pub async fn share_copy(window: WebviewWindow, request: tauri::ipc::Request<'_>, st: State<'_, AppState>) -> R<()> {
+    let png = share_png(&request)?;
+    if let Some(t) = st.opts.clipboard_test() {
+        if t == "fail" {
+            return Err("剪貼簿正被其他程式使用，稍後再試一次".into());
+        }
+        // 替身：一樣轉成剪貼簿格式（確認圖片可用），再存成檔案，不碰真的剪貼簿
+        let dir = PathBuf::from(t);
+        let n = CLIPBOARD_TEST_N.fetch_add(1, std::sync::atomic::Ordering::SeqCst) + 1;
+        return tauri::async_runtime::spawn_blocking(move || {
+            crate::share::png_to_dib(&png)?;
+            std::fs::write(dir.join(format!("clipboard-{n}.png")), &png).map_err(|e| format!("圖片放不進剪貼簿：{e}"))
+        })
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    #[cfg(windows)]
+    let hwnd = window.hwnd().ok().map(|h| h.0 as isize);
+    #[cfg(not(windows))]
+    let hwnd = {
+        let _ = window;
+        None
+    };
+    tauri::async_runtime::spawn_blocking(move || crate::share::clipboard_set_png(hwnd, &png)).await.map_err(|e| e.to_string())?
+}
+
+/// 打開社群網站的發文頁。網址由固定範本組成，只帶遊戲名、成績與公開的專案網址。
+#[tauri::command]
+pub fn share_open(app: AppHandle, target: crate::share::Target, facts: crate::share::ShareFacts, st: State<AppState>) -> R<()> {
+    use tauri_plugin_opener::OpenerExt;
+    let text = crate::share::compose_text(&facts)?;
+    let Some(url) = crate::share::share_url(target, &text) else { return Ok(()) };
+    if !crate::share::allowed_share_url(&url) {
+        return Err("這個網址不在允許清單".into());
+    }
+    if let Some(log) = st.opts.open_log() {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new().create(true).append(true).open(log).map_err(|e| e.to_string())?;
+        return writeln!(f, "{url}").map_err(|e| e.to_string());
+    }
+    app.opener().open_url(url, None::<&str>).map_err(|_| "無法開啟瀏覽器".to_string())
+}
+
 // ───────── 圖片 ─────────
 
 #[tauri::command]

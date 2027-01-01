@@ -88,6 +88,12 @@ async function act(a: ShotAction) {
     for (const g of golds.slice(0, a.reveal)) pushReveal(g.game, g.r);
   } else if ("settings" in a) {
     await saveSettings(a.settings);
+  } else if ("waitFor" in a) {
+    const t0 = performance.now();
+    while (!document.querySelector(a.waitFor)) {
+      if (performance.now() - t0 > (a.ms ?? 8000)) throw new Error(`等不到元件：${a.waitFor}`);
+      await sleep(100);
+    }
   } else if ("scrollTo" in a) {
     find(a.scrollTo)?.scrollIntoView({ block: "start", behavior: "instant" as ScrollBehavior });
   }

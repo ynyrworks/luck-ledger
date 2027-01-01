@@ -37,6 +37,12 @@ pub struct LaunchOpts {
     pub update_test_base: Option<String>,
     /// 測試用更新公鑰檔
     pub update_test_pubkey: Option<PathBuf>,
+    /// 測試用剪貼簿替身（只在 --data-dir 隔離時有效）：資料夾＝把要複製的圖片存成 clipboard-N.png；fail＝一律複製失敗
+    pub clipboard_test: Option<String>,
+    /// 測試用存檔替身（只在 --data-dir 隔離時有效）：檔案路徑＝不開對話框直接存到這裡；既有資料夾＝依序存成 01-預設檔名…；cancel＝當作按取消；fail＝寫入失敗
+    pub save_test: Option<String>,
+    /// 測試用（只在 --data-dir 隔離時有效）：要打開的分享網址改成逐行寫進這個檔案，不開瀏覽器
+    pub open_log: Option<PathBuf>,
     /// 原始參數（重新啟動時沿用；不含 --update-ready）
     pub forward: Vec<String>,
 }
@@ -87,6 +93,9 @@ impl LaunchOpts {
                 "--update-ready" => o.update_ready = val(&mut it).map(PathBuf::from),
                 "--update-test-base" => o.update_test_base = val(&mut it),
                 "--update-test-pubkey" => o.update_test_pubkey = val(&mut it).map(PathBuf::from),
+                "--clipboard-test" => o.clipboard_test = val(&mut it),
+                "--save-test" => o.save_test = val(&mut it),
+                "--open-log" => o.open_log = val(&mut it).map(PathBuf::from),
                 _ => {}
             }
         }
@@ -95,6 +104,17 @@ impl LaunchOpts {
 
     pub fn test_mode(&self) -> bool {
         self.shots.is_some() || self.perf_log.is_some()
+    }
+
+    /// 分享的測試替身（剪貼簿、存檔、開網址）只在隔離資料夾下生效。
+    pub fn clipboard_test(&self) -> Option<&str> {
+        self.data_dir.as_ref().and(self.clipboard_test.as_deref())
+    }
+    pub fn save_test(&self) -> Option<&str> {
+        self.data_dir.as_ref().and(self.save_test.as_deref())
+    }
+    pub fn open_log(&self) -> Option<&Path> {
+        self.data_dir.as_ref().and(self.open_log.as_deref())
     }
 
     /// 模擬模式只在隔離資料夾下生效，避免正式使用時誤開。
@@ -334,6 +354,15 @@ mod tests {
 
     const M1: Rect = Rect { x: 0, y: 0, w: 1920, h: 1040 };
     const M2: Rect = Rect { x: 1920, y: 0, w: 1280, h: 984 };
+
+    #[test]
+    fn share_test_doubles_need_isolated_dir() {
+        let a = |v: &[&str]| LaunchOpts::parse(v.iter().map(|s| s.to_string()));
+        let o = a(&["x", "--clipboard-test", "fail", "--save-test", "cancel", "--open-log", "o.txt"]);
+        assert_eq!((o.clipboard_test(), o.save_test(), o.open_log()), (None, None, None), "沒有 --data-dir 時一律無效");
+        let o = a(&["x", "--data-dir", "C:\\t", "--clipboard-test=fail", "--save-test", "cancel", "--open-log", "o.txt"]);
+        assert_eq!((o.clipboard_test(), o.save_test(), o.open_log()), (Some("fail"), Some("cancel"), Some(Path::new("o.txt"))));
+    }
 
     #[test]
     fn args() {

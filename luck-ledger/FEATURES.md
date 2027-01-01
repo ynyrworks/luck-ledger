@@ -61,7 +61,7 @@
 | 繁中 | ✅ | — |
 | 首頁跨遊戲總覽 | ✅ | 第二階段重做：最近出金、各卡池離保底多遠、運氣、多久沒更新、全部更新 |
 | 窄視窗側欄收合（< 1180px） | ✅ | 最小視窗 960×620 |
-| 測試參數：`--data-dir`、`--offscreen`、`--no-focus`、`--size`、`--shots`、`--perf-log`、`--go-db`、`--icons-from`、`--simulate`、`--system-theme` | ✅ | 視窗在螢幕外、不搶焦點地啟動並截圖；`--simulate` 讓所有連線工作改跑假流程（只在 `--data-dir` 下有效） |
+| 測試參數：`--data-dir`、`--offscreen`、`--no-focus`、`--size`、`--shots`、`--perf-log`、`--go-db`、`--icons-from`、`--simulate`、`--system-theme`、`--save-test`、`--clipboard-test`、`--open-log` | ✅ | 視窗在螢幕外、不搶焦點地啟動並截圖；`--simulate` 讓所有連線工作改跑假流程（只在 `--data-dir` 下有效） |
 
 ## 安全
 
@@ -126,6 +126,17 @@
 | 藍色星原：AP-Url 紀錄檔與匯入 JSON 匯入；待確認的列略過並告知筆數，不猜抽數 | ✅ `imports::apurl_records_and_example` |
 | 運氣評價：明日方舟日英韓服（「其他尋訪」不評價）；藍色星原不評價 | ✅ `rating::*` |
 
+## 0.5.0：分享卡片（新）
+
+| 項目 | 驗證 |
+|---|---|
+| 各遊戲頁面的「分享」：直式 1080×1920、橫式 1200×675，深淺兩色；內容取自帳號摘要（總抽數、最高稀有度數量、平均、綜合評價、最近出金）與趨勢（統計期間），不另外計算 | ✅ `sharecard.test.ts`；十款遊戲 × 兩種版型 × 兩種顏色的假資料圖片 |
+| 資料很少、沒有出金、沒有時間、沒有圖片、名字很長、沒有評價（樣本不足與官方沒公開機率分開說明） | ✅ `sharecard.test.ts`（含排字）；截圖 |
+| 預覽與存出的圖是同一份 PNG；角色圖片從本機圖片快取載入（帶 CORS，畫布不會被汙染）；萬一無法匯出就改用名字首字重畫 | ✅ release 建置實測 |
+| 下載圖片（存檔對話框、取消、失敗）、複製圖片（DIB＋PNG 兩種格式，放完再確認；失敗不顯示成功） | ✅ `share::png_metadata_is_removed`、`sharecard.test.ts`；替身參數 `--save-test`、`--clipboard-test`；真的剪貼簿驗證一次（`share::real_clipboard_roundtrip`，先保存再還原） |
+| 社群：LINE、Facebook、X、Threads 先複製圖片再打開發文頁；Discord 只複製。網址由後端固定範本組成（只接受遊戲代號、數字與評價名稱），只開 `x.com`、`www.threads.com`、`social-plugins.line.me`、`www.facebook.com` | ✅ `share::urls_are_encoded_and_whitelisted`、`share::whitelist_rejects_other_hosts`、`share::text_rejects_free_form_values`；`--open-log` 攔下網址核對 |
+| 隱私：卡片、檔名、分享文字與 PNG 中繼資料不含 UID、帳號、路徑、token；暱稱預設不放 | ✅ `sharecard.test.ts`、`share::file_name_has_no_account`、`share::png_metadata_is_removed` |
+
 ## 沒做到／待下一階段
 
 | 項目 | 說明 |
@@ -137,5 +148,6 @@
 | 新遊戲的 UP 判定 | 鳴潮、明日方舟（各服）、異環、藍色星原沒有可靠的卡池資料，不歪率顯示「未知」 |
 | 新遊戲的玩家平均 | 還沒有可核對的來源，不顯示 |
 | 安裝檔簽章 | 沒有程式碼簽章，SmartScreen 會提示 |
+| Windows 內建的分享視窗、巴哈姆特 | 分享視窗沒有加：WebView2 的 Web Share 要 Windows 11 22H2 以後才會出現分享視窗，原生介面需要視窗在前景、測試時一定會跳出系統視窗搶焦點，而且電腦上多數社群不是分享目標；巴哈姆特沒有官方分享網址，發文頁要先選看板，先不放 |
 | macOS／Linux | 只做 Windows |
 | 自動更新 | 依規定不做 |

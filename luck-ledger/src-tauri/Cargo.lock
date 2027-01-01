@@ -2251,7 +2251,7 @@ checksum = "5d15f86d12da44cd8d4ec3c73984537eb7f4cadcb9776a575a0a8a05ca11005c"
 
 [[package]]
 name = "luck-ledger"
-version = "0.4.0"
+version = "0.5.0"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -2259,6 +2259,7 @@ dependencies = [
  "libm",
  "minisign-verify",
  "percent-encoding",
+ "png",
  "rand",
  "regex",
  "reqwest 0.12.28",

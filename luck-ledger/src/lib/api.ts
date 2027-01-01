@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type {
   AccountStats, AppInfo, Account, AutoItem, Candidate, GameOverview, GamePrefs, GamesState, IconInfo, IconSource, IconStatus, ImportResult, JobState, Preview, RecordRow, Settings, Shot, UpdateAvailable, UpdateStatus, YostarStatus,
 } from "./types";
+import type { ShareFacts } from "./sharecard";
 
 let pending = 0;
 export const pendingCount = () => pending;
@@ -11,6 +12,18 @@ async function call<T>(cmd: string, args?: Record<string, unknown>): Promise<T> 
   pending++;
   try {
     return await invoke<T>(cmd, args);
+  } catch (e) {
+    throw new Error(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
+  } finally {
+    pending--;
+  }
+}
+
+/** 傳原始位元組（圖片），不轉成 JSON 陣列；附加資訊放在標頭。 */
+async function callRaw<T>(cmd: string, bytes: Uint8Array, headers: Record<string, string> = {}): Promise<T> {
+  pending++;
+  try {
+    return await invoke<T>(cmd, bytes, { headers });
   } catch (e) {
     throw new Error(typeof e === "string" ? e : e instanceof Error ? e.message : String(e));
   } finally {
@@ -61,6 +74,10 @@ export const api = {
   goCandidates: () => call<Candidate[]>("go_candidates"),
   goPreview: (path: string) => call<{ candidate: Candidate; preview: Preview }>("go_preview", { path }),
   goImport: (path: string, copyIcons: boolean) => call<number>("go_import", { path, copyIcons }),
+  /** 分享卡片：存檔（回傳存好的路徑；按取消是 null）、複製到剪貼簿、打開社群發文頁 */
+  shareSave: (png: Uint8Array, game: string, layout: string) => callRaw<string | null>("share_save", png, { "x-game": game, "x-layout": layout }),
+  shareCopy: (png: Uint8Array) => callRaw<void>("share_copy", png),
+  shareOpen: (target: string, facts: ShareFacts) => call<void>("share_open", { target, facts }),
   exportCsv: (id: number) => call<{ path: string; count: number } | null>("export_csv", { id }),
   iconsStatus: (game: string) => call<IconStatus>("icons_status", { game }),
   iconsDownload: (games: string[]) => call<number>("icons_download", { games }),

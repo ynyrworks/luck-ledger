@@ -24,6 +24,7 @@ pub mod migrate;
 pub mod players;
 pub mod rating;
 pub mod record;
+pub mod share;
 pub mod shell;
 pub mod silver;
 pub mod silver_names;
@@ -280,6 +281,9 @@ pub fn run() {
             commands::go_preview,
             commands::go_import,
             commands::export_csv,
+            commands::share_save,
+            commands::share_copy,
+            commands::share_open,
             commands::icons_status,
             commands::icons_download,
             commands::icons_sources,

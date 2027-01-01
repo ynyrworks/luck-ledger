@@ -1,6 +1,6 @@
 [package]
 name = "luck-ledger"
-version = "0.4.0"
+version = "0.5.0"
 description = "歐非手帳 LuckLedger：本機抽卡紀錄與運氣統計"
 edition = "2021"
 publish = false
@@ -34,6 +34,8 @@ percent-encoding = "2"
 base64 = "0.22"
 rand = "0.8"
 csv = "1"
+# 分享卡片複製到剪貼簿時解開 PNG（tauri 本來就用到，不增加新套件）
+png = "0.18"
 # 程式更新檔的簽章驗證（與 tauri signer 產生的 minisign 簽章相容）
 minisign-verify = "0.2"
 # 白銀之城一鍵本機取得（同 repo 的 Rust 模組，直接編進主程式）
@@ -51,6 +53,7 @@ windows = { version = "0.62", features = [
   "Win32_UI_Shell",
   "Win32_Graphics_Gdi",
   "Win32_System_Threading",
+  "Win32_System_DataExchange",
 ] }
 windows-core = "0.62"
 # 偵測已安裝的遊戲（只讀「程式和功能」的解除安裝登錄）

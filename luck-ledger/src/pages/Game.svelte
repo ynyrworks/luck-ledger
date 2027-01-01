@@ -8,6 +8,7 @@
   import Stats from "./Stats.svelte";
   import Records from "./Records.svelte";
   import Data from "./Data.svelte";
+  import ShareDialog from "../components/ShareDialog.svelte";
 
   let { game, tab }: { game: string; tab: Tab } = $props();
   let gv = $derived(gameView(game));
@@ -19,6 +20,7 @@
   let latestMs = $derived(app.overview?.find((g) => g.game === game)?.accounts.find((a) => a.account.id === accId)?.latestMs ?? 0);
   let fresh = $derived(acc ? staleAware(game, freshness(acc.lastSync, latestMs, app.now)) : null);
   let res = $derived(app.lastResult[game]);
+  let sharing = $state(false);
 
   function update() {
     if (acc && plan.auto) {
@@ -81,6 +83,9 @@
     </div>
     <div class="row">
       {#if acc}
+        <button class="sharebtn" id="share-btn" onclick={() => (sharing = true)} disabled={!acc.pullCount} title={acc.pullCount ? "把成績做成圖片，下載或分享到社群" : "還沒有紀錄"}>
+          <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 1.5v8.5M4.8 4.6 8 1.5l3.2 3.1M3 8.5v5h10v-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" /></svg>分享
+        </button>
         <button onclick={exportCsv} title="匯出 CSV（Ctrl+E）">匯出 CSV</button>
       {/if}
       <button class="primary" onclick={update} disabled={busy} title={plan.auto ? "更新紀錄（F5）" : game === "silverpalace" ? "到「更新與匯入」自己按一鍵讀取" : plan.reason}>
@@ -105,6 +110,8 @@
     {/each}
   </div>
 
+  <ShareDialog bind:open={sharing} {game} account={acc} />
+
   {#key tab}
     <div role="tabpanel" aria-labelledby={`tab-${tab}`} class="pagein">
       {#if tab === "stats"}
@@ -126,6 +133,8 @@
   .tt { display: grid; gap: 1px; }
   .who { padding-left: 4px; }
   select { max-width: 260px; }
+  .sharebtn { display: inline-flex; align-items: center; gap: 6px; border-color: color-mix(in srgb, var(--gc) 55%, var(--line)); background: color-mix(in srgb, var(--gc) 14%, var(--panel3)); font-weight: 600; }
+  .sharebtn:hover:not(:disabled) { background: color-mix(in srgb, var(--gc) 24%, var(--panel3)); }
   .res { display: flex; gap: 12px; align-items: center; justify-content: space-between; margin-top: 10px; white-space: pre-line; }
   .res .row { flex: none; }
   .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); margin: 12px 0 16px; }
