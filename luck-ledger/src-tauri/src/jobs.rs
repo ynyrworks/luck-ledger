@@ -99,6 +99,8 @@ impl Reporter for JobCtx {
 #[derive(Default)]
 struct GateState {
     writing: bool,
+    /// 已經登記、還沒輪到的寫入工作數。前後兩個工作交接的空檔也要算「有寫入」，更新才不會插隊。
+    queued: usize,
     updating: bool,
 }
 
@@ -112,19 +114,37 @@ pub const ERR_UPDATING: &str = "程式正在更新，完成後會自動重新開
 pub const ERR_BUSY_WRITING: &str = "有更新、匯入或讀取正在進行，完成後再更新程式";
 
 impl WriteGate {
-    /// 等到可以寫入（每 150ms 看一次是否取消）。等待中回報一次階段文字。
+    /// 登記一個要排隊的寫入工作；程式正在更新就拒絕。登記後一定要呼叫 enter（或 unreserve）。
+    fn reserve(&self) -> Result<(), String> {
+        let mut g = self.m.lock().unwrap();
+        if g.updating {
+            return Err(ERR_UPDATING.into());
+        }
+        g.queued += 1;
+        Ok(())
+    }
+
+    fn unreserve(&self) {
+        let mut g = self.m.lock().unwrap();
+        g.queued = g.queued.saturating_sub(1);
+    }
+
+    /// 已登記的工作等到可以寫入（每 150ms 看一次是否取消）。等待中回報一次階段文字。
     fn enter(&self, cancelled: &dyn Fn() -> bool, waiting: &dyn Fn()) -> Result<(), String> {
         let mut g = self.m.lock().unwrap();
         let mut told = false;
         loop {
             if g.updating {
+                g.queued = g.queued.saturating_sub(1);
                 return Err(ERR_UPDATING.into());
             }
             if !g.writing {
+                g.queued = g.queued.saturating_sub(1);
                 g.writing = true;
                 return Ok(());
             }
             if cancelled() {
+                g.queued = g.queued.saturating_sub(1);
                 return Err("已取消".into());
             }
             if !told {
@@ -143,10 +163,10 @@ impl WriteGate {
         self.cv.notify_all();
     }
 
-    /// 程式更新開始：有寫入工作在跑就拒絕；成功後新的寫入工作一律不開始，直到 end_update。
+    /// 程式更新開始：有寫入工作在跑或排隊就拒絕；成功後新的寫入工作一律不開始，直到 end_update。
     pub fn begin_update(&self) -> Result<(), String> {
         let mut g = self.m.lock().unwrap();
-        if g.writing {
+        if g.writing || g.queued > 0 {
             return Err(ERR_BUSY_WRITING.into());
         }
         g.updating = true;
@@ -210,6 +230,9 @@ impl JobManager {
                 }
             }
         }
+        if writes {
+            self.gate.reserve()?;
+        }
         let id = self.next.fetch_add(1, Ordering::SeqCst);
         let state = Arc::new(Mutex::new(JobState {
             id,
@@ -261,7 +284,12 @@ impl JobManager {
                     }
                 });
             })
-            .map_err(|_| "無法啟動背景工作".to_string())?;
+            .map_err(|_| {
+                if writes {
+                    self.gate.unreserve();
+                }
+                "無法啟動背景工作".to_string()
+            })?;
         Ok(id)
     }
 
@@ -328,25 +356,40 @@ mod tests {
         let m = JobManager::new(|_| {});
         let active = Arc::new(std::sync::atomic::AtomicI32::new(0));
         let peak = Arc::new(std::sync::atomic::AtomicI32::new(0));
+        let done = Arc::new(std::sync::atomic::AtomicI32::new(0));
+        // 檢查完才放行，不靠時間長短（電腦很忙時，三個工作可能在檢查前就做完）
+        let checked = Arc::new(AtomicBool::new(false));
         for g in ["a", "b", "c"] {
-            let (a, p) = (active.clone(), peak.clone());
+            let (a, p, d, go) = (active.clone(), peak.clone(), done.clone(), checked.clone());
             m.start("sync", "t", g, 1, move |_| {
                 let n = a.fetch_add(1, Ordering::SeqCst) + 1;
                 p.fetch_max(n, Ordering::SeqCst);
-                std::thread::sleep(Duration::from_millis(60));
+                while !go.load(Ordering::SeqCst) {
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                std::thread::sleep(Duration::from_millis(20));
                 a.fetch_sub(1, Ordering::SeqCst);
+                d.fetch_add(1, Ordering::SeqCst);
                 Ok(serde_json::Value::Null)
             })
             .unwrap();
         }
         // 圖片下載不受限
         m.start("icons", "t", "", 0, |_| Ok(serde_json::Value::Null)).unwrap();
-        assert!(m.gate.begin_update().is_err(), "寫入進行中不可開始更新程式");
-        for _ in 0..200 {
+        // 工作一登記就算有寫入，執行緒還沒排到、或前後兩個工作交接時也一樣
+        let refused = m.gate.begin_update().is_err();
+        checked.store(true, Ordering::SeqCst);
+        assert!(refused, "寫入進行中不可開始更新程式");
+        for _ in 0..1000 {
             if !m.writing() {
                 break;
             }
-            std::thread::sleep(Duration::from_millis(10));
+            // 三個都做完之前，更新不能插隊（包括前後兩個工作交接的空檔）
+            if m.gate.begin_update().is_ok() {
+                assert_eq!(done.load(Ordering::SeqCst), 3, "還有寫入工作時不可開始更新程式");
+                m.gate.end_update();
+            }
+            std::thread::sleep(Duration::from_millis(1));
         }
         assert!(!m.writing());
         assert_eq!(peak.load(Ordering::SeqCst), 1, "寫入工作要一個接一個");

@@ -50,6 +50,9 @@
       </div>
       {#if r.grade}<LuckBar luck={r.luck} grade={r.grade.key} />{/if}
       <p class="small">{r.comment}</p>
+      {#if r.notice}
+        <p class="small notice" role="note">{r.notice}{#if r.links?.length}<button class="link" onclick={() => open(r.links![0].url)}>看官方公告</button>{/if}</p>
+      {/if}
     {/if}
   </div>
 {:else if list.length || r || p.playersNote}
@@ -81,15 +84,24 @@
         <div>玩家平均來自公開追蹤網站，樣本是自願上傳紀錄的玩家，不代表全體；評等仍以官方機率的理論值計算。</div>
       </details>
     {:else if p.playersNote}
-      <p class="src">玩家平均：{p.playersNote}</p>
+      <p class="src">玩家平均：{p.playersNote}{#if p.playersNoteUrl}<button class="link" onclick={() => open(p.playersNoteUrl!)}>{p.playersNoteUrl}</button>{/if}</p>
     {/if}
 
     {#if r}
       <details class="src">
         <summary>計算依據</summary>
-        <div>樣本：{r.samples} 次完整間隔（目前墊的抽數不算）{r.samples ? `，你的平均 ${r.mean.toFixed(1)} 抽` : ""}；理論期望 {r.expected.toFixed(1)} 抽。</div>
+        {#if r.method === "window"}
+          <div>樣本：從可確定的起點算起 {fmtInt(r.pulls ?? 0)} 抽（最後一次之後還沒出的抽數也算），出了 {r.hits ?? 0} 次{r.target}{r.insufficient ? "" : `，理論平均 ${(r.expectedHits ?? 0).toFixed(1)} 次`}{r.hits ? `；平均 ${r.mean.toFixed(1)} 抽一次（理論期望 ${r.expected.toFixed(1)} 抽）` : `；理論期望 ${r.expected.toFixed(1)} 抽一次`}。</div>
+          <div>起點：{r.windowNote}</div>
+          <div>方法：和「同樣抽了這麼多抽」的理論抽卡者比。出的次數多比較歐；次數一樣時，最後一次之後墊得越久，代表前面出得越快，也算比較歐。還沒出的抽數也算進去，所以抽數少的人不會因為只有短的間隔完成而被評得太歐。至少要 {r.minPulls} 抽（一輪保底）才評價。</div>
+        {:else}
+          <div>樣本：{r.samples} 次完整間隔（目前墊的抽數不算）{r.samples ? `，你的平均 ${r.mean.toFixed(1)} 抽` : ""}；理論期望 {r.expected.toFixed(1)} 抽。</div>
+        {/if}
         <div>模型：{r.note}</div>
-        <div>機率來源：{r.source}（{r.sourceDate}）。評等用官方機率的理論分布計算；玩家平均只並列參考，因為自願上傳的樣本有偏差。</div>
+        <div>機率來源：{r.source}（{r.sourceDate}）。評等用官方機率的理論分布計算{list.length ? "；玩家平均只並列參考，因為自願上傳的樣本有偏差" : ""}。</div>
+        {#each r.links ?? [] as l (l.url)}
+          <div><button class="link" onclick={() => open(l.url)}>{l.label}</button></div>
+        {/each}
       </details>
     {/if}
   </details>
@@ -112,4 +124,6 @@
   .src { font-size: 12px; color: var(--text-dim); line-height: 1.55; margin-top: 6px; }
   .src > div { margin-top: 4px; }
   .link { font-size: 12px; }
+  .notice { color: var(--text); border-left: 3px solid var(--warn); padding-left: 8px; }
+  .notice .link { margin-left: 6px; }
 </style>

@@ -44,7 +44,8 @@ pub const URL_SRS: &str = "https://starrailstation.com/en/warp#global";
 pub const URL_EFB: &str = "https://www.enfieldbuild.com/pull-stats";
 pub const URL_EFP: &str = "https://endfieldplus.com/tracker/overall";
 pub const URL_SPT: &str = "https://silverpalacetools.com/tracker/overall";
-const NOTE_SILVER_NEW: &str = "遊戲 2026-12-14 才上線，紀錄期間很短，還沒出五星的抽數多半沒算進平均，數字會偏低。";
+/// 白銀之城不拿公開網站的平均抽數當對照（0.5.1 起）。
+const NOTE_SILVER: &str = "SilverPalaceTools 有公開的玩家平均，但不能直接和你的數字或理論值比較：它只算已經出的五星、沒算還沒出的抽數，遊戲 2026-12-14 才開服，長的間隔多半還沒完成，平均會明顯偏低（例如限時劇目 43.3 抽，官方綜合機率換算是 71.4 抽）；樣本又是自願上傳的玩家。所以這裡不列它的數字，評價只和官方機率的理論值比較。想看原始數字請到網站。";
 
 #[allow(clippy::too_many_arguments)]
 fn p(site: &str, url: &str, data_date: &str, scope: &str, players: i64, players_text: &str, pulls: i64, avg: f64, rate: f64, win: f64, win_text: &str, note: &str) -> PlayerAvg {
@@ -69,7 +70,6 @@ fn p(site: &str, url: &str, data_date: &str, scope: &str, players: i64, players_
 pub fn player_stats(game: &str, native: &str) -> Option<Vec<PlayerAvg>> {
     const SRS: &str = "Star Rail Station";
     const EFB: &str = "enfieldbuild（EndfieldPlus 快照）";
-    const SPT: &str = "SilverPalaceTools";
     const D: &str = "2026-10-20";
     const SAMPLE: &str = "網站沒有活動躍遷的歷來合計；這一期樣本少。";
     let all_weapons = || p(EFB, URL_EFB, D, "所有武器卡池合計（All Weapons）", 13321, "", 3130050, 17.6, 5.19, 29.38, "", "");
@@ -89,11 +89,6 @@ pub fn player_stats(game: &str, native: &str) -> Option<Vec<PlayerAvg>> {
         (GAME_ENDFIELD, "E_CharacterGachaPoolType_Beginner") => vec![p(EFB, URL_EFB, D, "New Horizons Headhunting", 5225, "", 203940, 0.0, 2.70, 0.0, "", "網頁沒有這個卡池的平均抽數。")],
         (GAME_ENDFIELD, "weapon_special") | (GAME_ENDFIELD, "weapon_rerun") => vec![all_weapons()],
         (GAME_ENDFIELD, "weapon_constant") => vec![p(EFB, URL_EFB, D, "Basic Weapon", 7150, "", 252670, 14.4, 4.91, 32.21, "", "")],
-        (GAME_SILVER, "limited") => vec![p(SPT, URL_SPT, "", "所有限時劇目", 1236, "", 92887, 43.3, 2.0, 75.6, "", NOTE_SILVER_NEW)],
-        (GAME_SILVER, "motive") => vec![p(SPT, URL_SPT, "", "所有限時獨白", 1151, "", 49810, 40.1, 1.8, 74.7, "", NOTE_SILVER_NEW)],
-        (GAME_SILVER, "standard") => vec![p(SPT, URL_SPT, "", "固定劇目", 1255, "", 52557, 32.1, 1.4, 0.0, "", NOTE_SILVER_NEW)],
-        (GAME_SILVER, "smotive") => vec![p(SPT, URL_SPT, "", "固定獨白", 366, "", 8825, 29.2, 1.3, 0.0, "", NOTE_SILVER_NEW)],
-        (GAME_SILVER, "debut") => vec![p(SPT, URL_SPT, "", "首演", 1203, "", 56610, 37.1, 2.3, 0.0, "", NOTE_SILVER_NEW)],
         _ => return None,
     };
     Some(v)
@@ -104,8 +99,16 @@ pub fn players_none(game: &str) -> String {
         GAME_ZZZ => format!("查不到公開的全服統計（{PLAYERS_QUERIED} 查詢）：zzz.rng.moe 只顯示個人匯入的統計；signaltracker.gg 的全服統計頁被 robots.txt 禁止自動讀取，因此沒有讀取；stardb.gg 只有個人統計。只用理論值比較。"),
         GAME_HSR => "Star Rail Station 只公開各期與群星躍遷的統計；這個卡池沒有對應的數字，只用理論值比較。".into(),
         GAME_ENDFIELD => "enfieldbuild／EndfieldPlus 沒有這個卡池的統計，只用理論值比較。".into(),
-        GAME_SILVER => "SilverPalaceTools 沒有這個卡池的統計，只用理論值比較。".into(),
+        GAME_SILVER => NOTE_SILVER.into(),
         _ => String::new(),
+    }
+}
+
+/// 玩家平均說明附帶的網址（只有白銀之城：附來源連結，但不列數字）。
+pub fn players_note_url(game: &str) -> &'static str {
+    match game {
+        GAME_SILVER => URL_SPT,
+        _ => "",
     }
 }
 
@@ -113,7 +116,10 @@ pub fn attach_players(stats: &mut [PoolStats]) {
     for ps in stats.iter_mut() {
         match player_stats(&ps.game, &ps.pool_type) {
             Some(p) => ps.players = p,
-            None => ps.players_note = players_none(&ps.game),
+            None => {
+                ps.players_note = players_none(&ps.game);
+                ps.players_note_url = players_note_url(&ps.game).into();
+            }
         }
     }
 }
@@ -135,6 +141,7 @@ pub fn allowed_external(url: &str) -> bool {
         "https://github.com/Gaiiiaaa-GH/ZZZdle-Assets",
         "https://silverpalace.elementagames.com/zh-tw/roles",
         "https://silverpalace.elementagames.com/zh-tw/newsDetail?id=375",
+        "https://silverpalace.elementagames.com/zh-tw/newsDetail?id=387",
         "https://github.com/lgou2w/HoYo.Gacha",
         "https://silverpalacepity.com/pull-tracker",
         "https://gamewith.net/akendfield/72373",

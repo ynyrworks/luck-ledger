@@ -128,6 +128,7 @@
         <div class="box">
           <h3>{p.rating && silverFeatured ? "限定五星間隔" : `出${t3}抽數`}分布{#if p.rating?.pmf?.length}<span class="theory">綠線＝理論次數</span>{/if}</h3>
           <Histogram {bins} aria="出金抽數分布" />
+          {#if p.rating?.method === "window"}<p class="small faint">只畫已經完成的間隔；還在墊的抽數沒畫進來，抽數少時會偏向短的間隔。評價另外把它算進去。</p>{/if}
         </div>
       {/if}
       {#if win && win.trials > 0}

@@ -88,3 +88,9 @@ export function pityClass(pity: number, expected: number, hard: number, free: bo
   if (pity >= Math.max(expected * 1.2, hard * 0.85)) return "hi";
   return "";
 }
+
+/** 樣本不足時的一句說明。白銀之城（0.5.1 起）改看「從可確定的起點抽了幾抽」，其他遊戲仍看完整間隔次數。 */
+export function insufficientHint(game: string, short = false): string {
+  if (game === "silverpalace") return short ? "起點明確後抽滿一輪保底才評價" : "從可確定的起點抽滿一輪保底（限時劇目 100 抽）才評價";
+  return short ? "出金三次以上才評價" : "至少 3 次完整間隔才評價";
+}

@@ -70,6 +70,9 @@ export interface Rating {
   target: string; samples: number; mean: number; expected: number; softStart?: number; luck: number; grade?: Grade;
   insufficient: boolean; comment: string; basis: string; source: string; sourceDate: string; note: string;
   intervals: number[]; pmf: number[]; win?: WinRate;
+  /** "window"：白銀之城的觀察期間評價（還沒出的抽數也算）；沒有時是只比較完整間隔 */
+  method?: string; pulls?: number; windowNote?: string; hits?: number; expectedHits?: number; minPulls?: number; startKnown?: boolean;
+  notice?: string; links?: { label: string; url: string }[];
 }
 
 export interface PlayerAvg {
@@ -82,7 +85,7 @@ export interface BannerCount { poolId: string; poolName: string; pulls: number; 
 export interface PoolStats {
   kind: string; poolType: string; name: string; total: number; paid: number; free: number; six: number; five: number; four: number;
   pity: number; pityMax: number; featuredLimit?: number; sinceFeatured?: number; avgSix: number; sixList: SixStar[]; banners: BannerCount[];
-  rating?: Rating; players?: PlayerAvg[]; playersNote?: string;
+  rating?: Rating; players?: PlayerAvg[]; playersNote?: string; playersNoteUrl?: string;
   hasUp?: boolean; upCount?: number; upAvg?: number; upWinCount?: number; upWinRate?: number; upTrials?: number; upUnknown?: number;
 }
 

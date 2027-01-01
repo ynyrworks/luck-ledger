@@ -22,6 +22,8 @@ pub mod imports;
 pub mod jobs;
 pub mod migrate;
 pub mod players;
+pub mod observed;
+pub mod silver_kind;
 pub mod rating;
 pub mod record;
 pub mod share;

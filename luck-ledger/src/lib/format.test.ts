@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { fillTrend, fmtTs, maskUid, pct, pityClass, initial, serverLabel } from "./format";
+import { fillTrend, fmtTs, insufficientHint, maskUid, pct, pityClass, initial, serverLabel } from "./format";
 
 describe("format", () => {
   it("伺服器標示：明日方舟日／英／韓服分開，藍色星原是匯入檔", () => {
@@ -35,5 +35,14 @@ describe("format", () => {
     expect(pityClass(80, 60, 90, false)).toBe("hi");
     expect(pityClass(80, 60, 90, true)).toBe("");
     expect(initial("『灰姑娘』")).toBe("灰");
+  });
+});
+
+describe("insufficientHint", () => {
+  it("白銀之城改看起點明確後的抽數，其他遊戲仍看完整間隔", () => {
+    expect(insufficientHint("silverpalace")).toContain("100 抽");
+    expect(insufficientHint("silverpalace", true)).toContain("一輪保底");
+    expect(insufficientHint("hsr")).toBe("至少 3 次完整間隔才評價");
+    expect(insufficientHint("zzz", true)).toBe("出金三次以上才評價");
   });
 });

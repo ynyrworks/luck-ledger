@@ -29,6 +29,10 @@ pub struct Record {
     /// 毫秒；0 表示未知
     pub time_ms: i64,
     pub raw: String,
+    /// 資料庫 records.source（匯入來源，例如 silver-direct）；白銀之城判斷紀錄是否從第一抽開始時用
+    pub source: String,
+    /// item_type 是計算時依官方規則推定的（資料庫裡沒有標示）；見 silver_kind
+    pub kind_inferred: bool,
 }
 
 /// 匯入前的通用列（尚未查登記表）。

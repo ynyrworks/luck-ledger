@@ -3,7 +3,7 @@
   import { untrack } from "svelte";
   import { api } from "../lib/api";
   import { app, displayName, gameView, go } from "../lib/state.svelte";
-  import { fillTrend, fmtInt, pct, tierLabel } from "../lib/format";
+  import { fillTrend, fmtInt, insufficientHint, pct, tierLabel } from "../lib/format";
   import { rarityParts } from "../lib/rarity";
   import type { Account, AccountStats, PoolStats } from "../lib/types";
   import Donut from "../charts/Donut.svelte";
@@ -118,7 +118,7 @@
             <div class="small muted">官方沒有公開機率</div>
           {:else}
             <div class="big"><span class="grade">樣本不足</span></div>
-            <div class="small muted">至少 3 次完整間隔才評價</div>
+            <div class="small muted">{insufficientHint(game)}</div>
           {/if}
         {/if}
       </div>

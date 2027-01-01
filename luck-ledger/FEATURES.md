@@ -12,7 +12,7 @@
 | 統計：各卡池總抽數、保底計數（共享保底、免費抽不計、贈禮不計） | ✓ | ✅ | `stats::pity_free_and_gift`；與 Go 版同一份假資料比對 0 差異 |
 | 出金紀錄、出金抽數長條、抽數分布 | ✓ | ✅ | 同上 |
 | 歪／不歪（UP 判定：終末地卡池表、HoYo UP 名單） | ✓ | ✅ | `up::*`、`rating::hoyo_win_states`；比對 0 差異 |
-| 運氣評價：你／玩家平均／理論值，附來源註記 | ✓ | ✅ | `rating::*`；比對 0 差異 |
+| 運氣評價：你／玩家平均／理論值，附來源註記 | ✓ | ✅ | `rating::*`；比對 0 差異（白銀之城 0.5.1 起刻意不同，見下方 0.5.1） |
 | 趨勢（日／月） | ✓ | ✅ | `trend::days_and_months`；比對 0 差異 |
 | 紀錄列表：篩卡池、星級（可一鍵只看最高稀有度）、日期範圍、搜尋；全部依時間新到舊 | ✓（無日期範圍） | ✅➕ | `records.test.ts`；截圖；虛擬捲動，七千筆也順 |
 | 匯出 CSV（BOM、Go 版欄位、防公式注入） | ✓ | ✅ | `imports::export_has_bom_and_guards_formulas` |
@@ -137,6 +137,21 @@
 | 社群：LINE、Facebook、X、Threads 先複製圖片再打開發文頁；Discord 只複製。網址由後端固定範本組成（只接受遊戲代號、數字與評價名稱），只開 `x.com`、`www.threads.com`、`social-plugins.line.me`、`www.facebook.com` | ✅ `share::urls_are_encoded_and_whitelisted`、`share::whitelist_rejects_other_hosts`、`share::text_rejects_free_form_values`；`--open-log` 攔下網址核對 |
 | 隱私：卡片、檔名、分享文字與 PNG 中繼資料不含 UID、帳號、路徑、token；暱稱預設不放 | ✅ `sharecard.test.ts`、`share::file_name_has_no_account`、`share::png_metadata_is_removed` |
 
+## 0.5.1：白銀之城運氣評價修正（新）
+
+| 項目 | 驗證 |
+|---|---|
+| 三種機率模型（限時劇目、限時獨白、固定池）都校準到官方綜合機率 1.4%／1.5%／1.8%（誤差 0.005 個百分點內），官方公布的「第 99／79 抽達到多少」也對得上；說明分開寫官方數字與推算的曲線 | `rating::consolidated_matches_official` |
+| 改用觀察期間評價：從可確定的起點算起的抽數、出了幾次、最後一次之後墊了幾抽，和理論分布比較（中位百分位，任何抽數下理論平均都是 50） | `observed::*`（含窮舉驗證平均剛好 50）、`rating::silver_window_rating_is_unbiased_in_a_small_simulation`；完整模擬表見 `examples/luck_sim.rs` |
+| 紀錄起點：全部來自官方紀錄頁、都有時間，而且（a）曾完整讀到最後一頁、當時最早一筆還在安全天數內（資料庫記下「紀錄從第一抽開始」，之後不再受天數影響），或（b）沒有記號時最早一筆還在官方可查的期間內（166 天），才從第一抽算，否則照舊丟掉第一段 | `rating::silver_start_is_only_trusted_for_official_recent_records`、`rating::silver_start_marker_replaces_the_day_limit_only_when_it_still_matches` |
+| 起點記號：一鍵讀取／直讀完整讀到最後一頁、逐頁匯入（每頁都要到齊）才記；中途停止、最早一筆超過安全天數、卡池混有非官方來源都不記；之後的讀取不會清掉；刪帳號一起刪；記號記的最早一筆和現在對不上就不算 | `silver::complete_read_marks_the_start_and_early_stop_does_not`、`silver::strict_pages_import_marks_the_start_but_csv_does_not`；新表 `silver_start` 每次開啟時建立、不升資料庫版本，0.5.0 實測仍能開同一個資料庫、記號保留（截圖） |
+| 官方紀錄沒標示限定與否的五星（level 3），計算時依官方規則判斷、不改資料庫：限時劇目的常駐角色算非限定；第一期（到 2027-01-04 11:59:59）的灰姑娘、石中流火之謎算限定；同一個卡池已有名稱可確認的限定被官方標成限定時，其他官方來源、沒標示的算非限定；都不符合才當不明並切段。圓餅圖、次數、說明文字、上次限定後抽數、紀錄列表都用同一個判斷 | `silver_kind::*`、`db::silver_unlabeled_five_stars_in_old_records_are_judged_at_compute_time`（舊紀錄、英文名與中文名、真的不明仍切段）；「有歪」模擬見 `examples/luck_sim.rs` |
+| 無法判斷限定與否的五星會把期間切開；歪（非限定）不切 | `rating::silver_unknown_five_star_splits_the_window_and_off_banner_does_not` |
+| 樣本不足門檻改成「從起點算起滿一輪保底」（限時劇目 100 抽、其他 80 抽），沒有可確定的起點時照實說明 | `rating::silver_sample_threshold_is_one_full_pity`；`format.test.ts` |
+| 12/19 修正前剛好 90／70 抽出的限定五星：評價說明提醒並附官方公告，不調整分數 | `rating::silver_glitch_notice_only_for_exact_interval_before_the_fix` |
+| 白銀之城不再拿 SilverPalaceTools 的平均抽數當對照，只附連結與原因 | 截圖 |
+| 舊資料庫（沒有官方來源標記的紀錄）照常開啟與評價 | `db::silver_old_records_still_open_and_rate` |
+
 ## 沒做到／待下一階段
 
 | 項目 | 說明 |
@@ -147,6 +162,7 @@
 | 鳴潮加密記錄檔 | 新版遊戲的 Client.log 可能是加密格式，本程式不解；讀不到時請貼上紀錄網址 |
 | 新遊戲的 UP 判定 | 鳴潮、明日方舟（各服）、異環、藍色星原沒有可靠的卡池資料，不歪率顯示「未知」 |
 | 新遊戲的玩家平均 | 還沒有可核對的來源，不顯示 |
+| 其他遊戲的評價偏差 | 其他遊戲仍只算完整間隔，抽數少時會偏歐；0.5.1 只量了偏差（見報告），沒有改 |
 | 安裝檔簽章 | 沒有程式碼簽章，SmartScreen 會提示 |
 | Windows 內建的分享視窗、巴哈姆特 | 分享視窗沒有加：WebView2 的 Web Share 要 Windows 11 22H2 以後才會出現分享視窗，原生介面需要視窗在前景、測試時一定會跳出系統視窗搶焦點，而且電腦上多數社群不是分享目標；巴哈姆特沒有官方分享網址，發文頁要先選看板，先不放 |
 | macOS／Linux | 只做 Windows |

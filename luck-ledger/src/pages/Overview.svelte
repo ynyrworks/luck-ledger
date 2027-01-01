@@ -3,7 +3,7 @@
   import { ago, freshness, tsToMs, updatePlan } from "../lib/advice";
   import { actions } from "../lib/keys";
   import { app, cancelUpdate, clearResult, displayName, gameView, go, howToGet, refreshOverview, runningJob, selectAccount, shownGames, staleAware, startUpdate, updateAll, GAME_IDS } from "../lib/state.svelte";
-  import { fmtInt, maskUid, tierLabel } from "../lib/format";
+  import { fmtInt, insufficientHint, maskUid, tierLabel } from "../lib/format";
   import type { AccountSummary, GameOverview, PoolBrief } from "../lib/types";
   import Avatar from "../charts/Avatar.svelte";
   import LuckBar from "../charts/LuckBar.svelte";
@@ -192,7 +192,7 @@
             <div class="side">
               <div class="luck">
                 <div class="row between"><span class="small muted lk" title={s.grade ? (s.gradePrimary ? `評價取自${s.gradePool}` : `主要卡池樣本不足，評價取自${s.gradePool}`) : ""}>運氣{s.grade && s.gradePool ? `・${s.gradePool}` : ""}</span>{#if s.grade}<span class="grade {s.grade.key}">{s.grade.label}</span>{:else}<span class="grade">{gv?.rated === false ? "不評價" : "樣本不足"}</span>{/if}</div>
-                {#if s.grade && s.luck != null}<LuckBar luck={s.luck} grade={s.grade.key} compact /><span class="small faint">贏過約 {s.luck.toFixed(0)}% 的理論抽卡者</span>{:else}<span class="small faint">{gv?.rated === false ? "官方沒有公開機率" : "出金三次以上才評價"}</span>{/if}
+                {#if s.grade && s.luck != null}<LuckBar luck={s.luck} grade={s.grade.key} compact /><span class="small faint">贏過約 {s.luck.toFixed(0)}% 的理論抽卡者</span>{:else}<span class="small faint">{gv?.rated === false ? "官方沒有公開機率" : insufficientHint(g.game, true)}</span>{/if}
               </div>
               <div class="kpis">
                 <div><b class="num"><CountUp value={s.total} /></b><span>總抽數</span></div>

@@ -7,7 +7,7 @@ use crate::http::RealSleep;
 use crate::icons::IconCache;
 use crate::jobs::{JobManager, JobState, Reporter};
 use crate::shell::{self, LaunchOpts, Settings, Shot};
-use crate::stats::{full_stats, PoolStats};
+use crate::stats::PoolStats;
 use crate::{arknights, detect, endfield, gameprefs, hoyo, imports, migrate, players, silver, trend, up, updater, wuwa, yostar};
 use serde::Serialize;
 use serde_json::{json, Value};
@@ -249,7 +249,7 @@ pub async fn overview(st: State<'_, AppState>) -> R<Vec<GameOverview>> {
             for a in accs.iter().filter(|a| a.game == g) {
                 let recs = store.pulls(a.id, "")?;
                 ov.records += recs.len() as i64;
-                let stats = full_stats(&recs);
+                let stats = crate::stats::account_full_stats(&store, a.id, &recs)?;
                 let latest_ms = recs.iter().map(|r| r.time_ms).max().unwrap_or(0);
                 ov.accounts.push(summarize(a.clone(), &stats, latest_ms));
             }
@@ -282,7 +282,7 @@ pub async fn account_stats(id: i64, st: State<'_, AppState>) -> R<AccountStats> 
     tauri::async_runtime::spawn_blocking(move || {
         let account = store.account(id)?;
         let recs = store.pulls(id, "")?;
-        let pools = full_stats(&recs);
+        let pools = crate::stats::account_full_stats(&store, id, &recs)?;
         let headline = crate::headline::headline(&pools);
         Ok(AccountStats { account, pools, trend: trend::compute_trend(&recs), headline })
     })
@@ -321,6 +321,8 @@ pub async fn records(id: i64, kind: Option<String>, st: State<'_, AppState>) -> 
     let store = st.store.clone();
     tauri::async_runtime::spawn_blocking(move || {
         let recs = store.pulls(id, kind.as_deref().unwrap_or(""))?;
+        // 與統計用同一套判斷（白銀之城沒標示的五星依官方規則推定限定／非限定）
+        let recs = crate::silver_kind::infer(&recs).into_owned();
         Ok(recs
             .into_iter()
             .rev()

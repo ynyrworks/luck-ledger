@@ -36,6 +36,7 @@ cargo test
 cargo clippy --all-targets -- -D warnings
 cargo run --example seed -- <go 版資料庫> <資料夾> [dump.json]   # 用 Go 版資料庫建一份測試資料，並可輸出統計供比對
 cargo run --example demo -- <demo.json> <資料夾>                    # 把新遊戲的假資料寫進測試資料夾（截圖、退版測試用）
+cargo run --release --example luck_sim -- [每格人數]                 # 模擬理論玩家，檢查運氣評價會不會隨抽數多寡偏歐或偏非（只用亂數）
 ```
 
 ### 測試用啟動參數
@@ -85,9 +86,11 @@ src-tauri/src/
   lib.rs        視窗、單一執行個體、圖片協定 llicon://、啟動流程
   commands.rs   所有 Tauri command（前後端唯一介面）
   shell.rs      啟動參數、設定、視窗位置、截圖
-  db.rs         SQLite 儲存、去重
+  db.rs         SQLite 儲存、去重；0.5.1 加 silver_start 表（白銀之城「紀錄從第一抽開始」記號，每次開啟時建立、不升 user_version，0.5.0 仍能開）
   migrate.rs    Go 版／舊 Tauri 版資料庫唯讀匯入
-  stats.rs rating.rs trend.rs players.rs up.rs games.rs record.rs   統計與評價（照 Go 版移植）
+  stats.rs rating.rs trend.rs players.rs up.rs games.rs record.rs   統計與評價（照 Go 版移植；白銀之城 0.5.1 起刻意不同）
+  observed.rs   觀察期間評價（白銀之城）：起點明確後的抽數、出了幾次、最後墊了幾抽，與理論分布比較
+  silver_kind.rs 白銀之城：沒標示限定與否的五星，計算時依官方規則判斷（不改資料庫）
   endfield.rs   終末地登入與同步
   hoyo.rs diskcache.rs   絕區零／星穹鐵道／原神同步
   wuwa.rs       鳴潮：從記錄檔或貼上的網址讀紀錄網址、同步

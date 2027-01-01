@@ -65,6 +65,8 @@ pub struct PoolStats {
     pub players: Vec<PlayerAvg>,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub players_note: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub players_note_url: String,
 
     #[serde(skip_serializing_if = "is_false")]
     pub has_up: bool,
@@ -281,8 +283,26 @@ pub fn compute_stats(recs: &[Record]) -> Vec<PoolStats> {
 
 /// 完整統計：計算、評價、玩家平均。
 pub fn full_stats(recs: &[Record]) -> Vec<PoolStats> {
-    let mut stats = compute_stats(recs);
-    crate::rating::attach_ratings(&mut stats, &crate::rating::silver_featured_stats(recs));
+    full_stats_at(recs, chrono::Utc::now().timestamp_millis())
+}
+
+/// 帳號的完整統計：帶入資料庫裡的白銀之城起點記號。
+pub fn account_full_stats(store: &crate::db::Store, account_id: i64, recs: &[Record]) -> Result<Vec<PoolStats>, String> {
+    let starts = store.silver_starts(account_id)?;
+    Ok(full_stats_with(recs, chrono::Utc::now().timestamp_millis(), &starts))
+}
+
+/// 同 full_stats，但指定「現在」（白銀之城判斷最早的紀錄有沒有超過官方可查期限時用；測試用固定值）。
+pub fn full_stats_at(recs: &[Record], now_ms: i64) -> Vec<PoolStats> {
+    full_stats_with(recs, now_ms, &HashMap::new())
+}
+
+/// 同 full_stats_at，另外傳入白銀之城的起點記號（Store::silver_starts）。
+pub fn full_stats_with(recs: &[Record], now_ms: i64, starts: &crate::db::SilverStarts) -> Vec<PoolStats> {
+    // 白銀之城沒標示限定與否的五星先依官方規則判斷；計數、圓餅圖、評價都用同一份結果。
+    let recs = crate::silver_kind::infer(recs);
+    let mut stats = compute_stats(&recs);
+    crate::rating::attach_ratings(&mut stats, &crate::rating::silver_observations_with(&recs, now_ms, starts));
     crate::players::attach_players(&mut stats);
     stats
 }

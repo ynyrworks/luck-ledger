@@ -55,6 +55,23 @@ CREATE TABLE IF NOT EXISTS records (
 CREATE INDEX IF NOT EXISTS idx_records_acc ON records(account_id, native_type);
 "#;
 
+/// 0.5.1 加的表：白銀之城「紀錄從第一抽開始」的記號。每次開啟都 CREATE IF NOT EXISTS，不升 user_version，
+/// 0.5.0 仍能開同一個資料庫（它不認得這張表，也不會動它）；刪帳號時跟著刪除（外鍵 CASCADE）。
+/// first_record_id／first_time_ms 是當時最早一筆，使用時要和資料庫現在最早一筆一致才算數。
+pub const SILVER_START_TABLE: &str = r#"
+CREATE TABLE IF NOT EXISTS silver_start (
+	account_id      INTEGER NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+	native_type     TEXT NOT NULL,
+	first_record_id TEXT NOT NULL,
+	first_time_ms   INTEGER NOT NULL,
+	marked_at       TEXT NOT NULL,
+	PRIMARY KEY(account_id, native_type)
+);
+"#;
+
+/// 白銀之城各卡池的起點記號：native_type → (最早一筆 record_id, 最早一筆 time_ms)。
+pub type SilverStarts = HashMap<String, (String, i64)>;
+
 pub type DbResult<T> = Result<T, String>;
 
 pub fn sql_err(e: rusqlite::Error) -> String {
@@ -135,6 +152,7 @@ impl Store {
             }
             conn.execute_batch(&format!("BEGIN; {SCHEMA_V2} PRAGMA user_version={SCHEMA_VERSION}; COMMIT;")).map_err(sql_err)?;
         }
+        conn.execute_batch(SILVER_START_TABLE).map_err(sql_err)?;
         Ok(Store { conn: Mutex::new(conn), path: path.to_path_buf() })
     }
 
@@ -255,6 +273,57 @@ impl Store {
     pub fn delete_account(&self, id: i64) -> DbResult<()> {
         self.conn().execute("DELETE FROM accounts WHERE id=?", [id]).map_err(sql_err)?;
         Ok(())
+    }
+
+    /// 白銀之城：官方讀取或逐頁匯入完整讀到最後一頁後呼叫，替該帳號與卡池記下「紀錄從第一抽開始」。
+    /// 只有在這次讀到的最早一筆（first_*）還在安全天數內、就是資料庫裡這個卡池現在最早的一筆，
+    /// 而且卡池的紀錄全部來自官方紀錄頁時才記；回傳有沒有記下。沒有記下時不動原本的記號。
+    pub fn mark_silver_start(&self, uid: &str, native_type: &str, first_record_id: &str, first_time_ms: i64, now_ms: i64) -> DbResult<bool> {
+        use crate::rating::{SILVER_OFFICIAL_SOURCES, SILVER_SAFE_DAYS};
+        if first_time_ms <= 0 || first_time_ms < now_ms - SILVER_SAFE_DAYS * 86_400_000 {
+            return Ok(false);
+        }
+        let c = self.conn();
+        let id: Option<i64> = c
+            .query_row("SELECT id FROM accounts WHERE game=? AND uid=? AND role_id=? AND server=''", params![GAME_SILVER, uid, uid], |x| x.get(0))
+            .optional()
+            .map_err(sql_err)?;
+        let Some(id) = id else { return Ok(false) };
+        let first: Option<(String, i64)> = c
+            .query_row(
+                "SELECT record_id, time_ms FROM records WHERE account_id=? AND native_type=? ORDER BY length(record_id), record_id LIMIT 1",
+                params![id, native_type],
+                |x| Ok((x.get(0)?, x.get(1)?)),
+            )
+            .optional()
+            .map_err(sql_err)?;
+        if first != Some((first_record_id.to_string(), first_time_ms)) {
+            return Ok(false);
+        }
+        let others: i64 = c
+            .query_row(
+                "SELECT COUNT(*) FROM records WHERE account_id=? AND native_type=? AND source NOT IN (?, ?)",
+                params![id, native_type, SILVER_OFFICIAL_SOURCES[0], SILVER_OFFICIAL_SOURCES[1]],
+                |x| x.get(0),
+            )
+            .map_err(sql_err)?;
+        if others > 0 {
+            return Ok(false);
+        }
+        c.execute(
+            "INSERT OR REPLACE INTO silver_start(account_id, native_type, first_record_id, first_time_ms, marked_at) VALUES(?,?,?,?,?)",
+            params![id, native_type, first_record_id, first_time_ms, now()],
+        )
+        .map_err(sql_err)?;
+        Ok(true)
+    }
+
+    /// 帳號的白銀之城起點記號（沒有就是空的）。
+    pub fn silver_starts(&self, account_id: i64) -> DbResult<SilverStarts> {
+        let c = self.conn();
+        let mut st = c.prepare("SELECT native_type, first_record_id, first_time_ms FROM silver_start WHERE account_id=?").map_err(sql_err)?;
+        let rows = st.query_map([account_id], |x| Ok((x.get::<_, String>(0)?, (x.get::<_, String>(1)?, x.get::<_, i64>(2)?)))).map_err(sql_err)?;
+        rows.collect::<Result<SilverStarts, _>>().map_err(sql_err)
     }
 
     pub fn set_nickname(&self, id: i64, nickname: &str) -> DbResult<()> {
@@ -456,7 +525,7 @@ impl Store {
     pub fn pulls(&self, acc: i64, kind: &str) -> DbResult<Vec<Record>> {
         let mut q = String::from(
             "SELECT r.category, r.native_type, r.pool_id, r.pool_name, r.record_id, r.item_id, r.item_name, r.rank_raw, r.tier,
-			r.is_free, r.is_new, r.is_gift, r.time_raw, r.time_ms, a.game, r.item_type
+			r.is_free, r.is_new, r.is_gift, r.time_raw, r.time_ms, a.game, r.item_type, r.source
 			FROM records r JOIN accounts a ON a.id=r.account_id WHERE r.account_id=?",
         );
         match kind {
@@ -508,6 +577,8 @@ impl Store {
                     game,
                     item_type: row.get(15)?,
                     raw: String::new(),
+                    source: row.get(16)?,
+                    kind_inferred: false,
                 })
             })
             .map_err(sql_err)?;
@@ -654,6 +725,106 @@ pub mod tests {
         // 圖鑑缺項判斷也用穩定識別
         let items = &s.notable_items().unwrap()[GAME_SILVER];
         assert!(items.contains(&("role9".to_string(), "Gratia".to_string())));
+    }
+
+    #[test]
+    fn silver_old_records_still_open_and_rate() {
+        // 0.5.0 以前匯入的紀錄（來源各種都有）照常讀得出來，評價改用觀察期間、起點不明就丟掉第一段。
+        let (_d, s) = temp_store();
+        let rows = |uid: &str, n: usize| -> Vec<ImportRow> {
+            (1..=n)
+                .map(|i| ImportRow {
+                    game: GAME_SILVER.into(),
+                    uid: uid.into(),
+                    native_type: "limited".into(),
+                    record_id: i.to_string(),
+                    name: if i % 60 == 0 { "Gratia".into() } else { "x".into() },
+                    rank: if i % 60 == 0 { 5 } else { 3 },
+                    item_type: if i % 60 == 0 { "f".into() } else { String::new() },
+                    time_raw: format!("2026-12-{:02} 10:{:02}:00", 15 + i / 60, i % 60),
+                    time_ms: 1_797_328_800_000 + i as i64 * 60_000,
+                    count: 1,
+                    ..Default::default()
+                })
+                .collect()
+        };
+        let mut res = ImportResult::default();
+        s.import_rows(&rows("old", 250), "silver-import", &mut res).unwrap();
+        s.import_rows(&rows("new", 250), "silver-direct", &mut res).unwrap();
+        let now = 1_798_761_600_000; // 2027-01-01
+        for a in s.accounts().unwrap() {
+            let recs = s.pulls(a.id, "").unwrap();
+            assert_eq!(recs.len(), 250);
+            let official = a.uid == "new";
+            assert!(recs.iter().all(|r| r.source == if official { "silver-direct" } else { "silver-import" }));
+            let st = crate::stats::full_stats_at(&recs, now);
+            let r = st.iter().find(|p| p.pool_type == "limited").unwrap().rating.clone().unwrap();
+            assert_eq!(r.method, "window");
+            assert_eq!(r.start_known, official, "{}", a.uid);
+            // 官方：250 抽全算（4 次、墊 10）；舊來源：第一個限定之後 190 抽（3 次、墊 10）
+            assert_eq!((r.pulls, r.hits), if official { (250, 4) } else { (190, 3) });
+            assert!(!r.insufficient && r.grade.is_some());
+        }
+    }
+
+    #[test]
+    fn silver_unlabeled_five_stars_in_old_records_are_judged_at_compute_time() {
+        // 資料庫裡的舊紀錄沒標示（item_type 空字串），計算時依官方規則判斷；資料庫不改寫。
+        let (_d, s) = temp_store();
+        let five = |i: usize| -> Option<(&'static str, &'static str)> {
+            match i {
+                60 => Some(("Cinderella", "f")),
+                100 => Some(("Rex", "")),          // 英文名、常駐 → 非限定
+                130 => Some(("庫拉蒂・騎士", "")), // 中文名、常駐 → 非限定
+                180 => Some(("Cinderella", "")),   // 第一期的當期限定 → 限定
+                220 => Some(("Red Rose", "")),     // 同池已證實有標示 → 官方來源才算非限定
+                _ => None,
+            }
+        };
+        let rows = |uid: &str| -> Vec<ImportRow> {
+            (1..=260)
+                .map(|i| ImportRow {
+                    game: GAME_SILVER.into(),
+                    uid: uid.into(),
+                    native_type: "limited".into(),
+                    record_id: i.to_string(),
+                    name: five(i).map(|f| f.0).unwrap_or("x").into(),
+                    rank: if five(i).is_some() { 5 } else { 3 },
+                    item_type: five(i).map(|f| f.1).unwrap_or("").into(),
+                    time_raw: format!("2026-12-{:02} 10:{:02}:00", 15 + i / 60, i % 60),
+                    time_ms: 1_797_328_800_000 + i as i64 * 60_000,
+                    count: 1,
+                    ..Default::default()
+                })
+                .collect()
+        };
+        let mut res = ImportResult::default();
+        s.import_rows(&rows("csv"), "silver-manual", &mut res).unwrap();
+        s.import_rows(&rows("new"), "silver-direct", &mut res).unwrap();
+        let now = 1_798_761_600_000; // 2027-01-01
+        for a in s.accounts().unwrap() {
+            let recs = s.pulls(a.id, "").unwrap();
+            assert_eq!(recs.iter().filter(|r| r.tier == 3 && r.item_type.is_empty()).count(), 4, "資料庫不改寫");
+            let official = a.uid == "new";
+            let st = crate::stats::full_stats_at(&recs, now);
+            let p = st.iter().find(|p| p.pool_type == "limited").unwrap();
+            let r = p.rating.clone().unwrap();
+            let w = r.win.clone().unwrap();
+            if official {
+                // 歪不切段：260 抽全算，限定 2 次（墊 80），非限定 3 次
+                assert_eq!((r.pulls, r.hits, r.intervals.clone()), (260, 2, vec![60, 120]));
+                assert_eq!((w.wins, w.trials), (2, 5));
+                assert_eq!(p.since_featured, Some(80));
+                assert!(w.comment.contains("其中 4 次") && !w.comment.contains("無法判斷"), "{}", w.comment);
+                assert!(r.window_note.contains("依官方規則判斷") && !r.window_note.contains("分段"), "{}", r.window_note);
+            } else {
+                // CSV：紅薔薇沒有依據，照舊當不明並切段；起點不明，從第一個限定之後算到紅薔薇前一抽
+                assert_eq!((r.pulls, r.hits), (120 + 39, 1));
+                assert_eq!((w.wins, w.trials), (2, 4));
+                assert_eq!(p.since_featured, None);
+                assert!(w.comment.contains("其中 3 次") && w.comment.contains("另有 1 個五星無法判斷"), "{}", w.comment);
+            }
+        }
     }
 
     #[test]

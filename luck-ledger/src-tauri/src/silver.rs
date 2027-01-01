@@ -566,6 +566,11 @@ fn use_native_seqs(seqs: &[String]) -> bool {
 
 /// 手動匯入入口（CSV、備份或官方分頁三擇一）。
 pub fn import_manual(store: &Store, uid: &str, pool: &str, text: &str, pages: Option<&Value>) -> Result<ImportResult, String> {
+    import_manual_at(store, uid, pool, text, pages, chrono::Utc::now().timestamp_millis())
+}
+
+/// 同 import_manual，指定「現在」（判斷官方分頁的最早一筆是否仍在安全天數內；測試用固定值）。
+pub fn import_manual_at(store: &Store, uid: &str, pool: &str, text: &str, pages: Option<&Value>, now_ms: i64) -> Result<ImportResult, String> {
     let uid = uid.trim();
     if !valid_uid(uid) {
         return Err("請輸入 UID 或本機代號（1 至 40 個英數字、底線或連字號）".into());
@@ -591,6 +596,10 @@ pub fn import_manual(store: &Store, uid: &str, pool: &str, text: &str, pages: Op
     }
     let mut res = ImportResult::default();
     store.import_rows(&rows, source, &mut res)?;
+    if source == "silver-pages" {
+        // 逐頁匯入一定要每一頁都到齊（parse_pages 嚴格模式），等於完整讀到最後一頁
+        let _ = store.mark_silver_start(uid, pool, &rows[0].record_id, rows[0].time_ms, now_ms);
+    }
     let added = *res.added.get(GAME_SILVER).unwrap_or(&0);
     res.skipped.insert(GAME_SILVER.into(), rows.len() as i64 - added);
     Ok(res)
@@ -962,8 +971,11 @@ fn fetch_page(env: &DirectEnv, region: &str, grant: &str, n: i64, cursor: &str, 
     }
 }
 
-fn read_pool(env: &DirectEnv, region: &str, pool: &str, grant: &str, pr: &mut Progress) -> Result<Vec<ImportRow>, String> {
+/// 讀一個卡池的全部紀錄。回傳 (紀錄, 有沒有完整讀到最後一頁)：總頁數明確而且每頁都讀到，
+/// 或官方沒給總頁數但最後一頁沒有下一頁游標，才算完整；遇到空頁、重複頁、游標重複而提早停止都不算。
+fn read_pool(env: &DirectEnv, region: &str, pool: &str, grant: &str, pr: &mut Progress) -> Result<(Vec<ImportRow>, bool), String> {
     let mut pages: Vec<SilverPage> = vec![];
+    let mut complete = false;
     let (mut total, mut count) = (1i64, 0usize);
     let mut seen = HashSet::new();
     let mut cursor = String::new();
@@ -981,7 +993,7 @@ fn read_pool(env: &DirectEnv, region: &str, pool: &str, grant: &str, pr: &mut Pr
                 if p.total == "1" {
                     pr.total = 1;
                 }
-                return Ok(vec![]);
+                return Ok((vec![], false));
             }
             if p.total.is_empty() || p.total == "0" {
                 if !next.is_empty() {
@@ -1020,6 +1032,8 @@ fn read_pool(env: &DirectEnv, region: &str, pool: &str, grant: &str, pr: &mut Pr
         if n < total {
             if next.is_empty() {
                 if pr.total == 0 {
+                    // 沒有總頁數：最後一頁沒有下一頁游標，讀完了
+                    complete = true;
                     break;
                 }
                 cursor.clear();
@@ -1035,8 +1049,12 @@ fn read_pool(env: &DirectEnv, region: &str, pool: &str, grant: &str, pr: &mut Pr
             cursor = next;
         }
         n += 1;
+        if n > total && pr.total > 0 {
+            // 總頁數明確，每一頁都讀到了
+            complete = true;
+        }
     }
-    parse_pages(pool, &pages, false)
+    Ok((parse_pages(pool, &pages, false)?, complete))
 }
 
 #[derive(Serialize, Debug, Default)]
@@ -1076,7 +1094,7 @@ pub fn read_input(store: &Store, env: &DirectEnv, mut input: String, selected_po
             out = Err("查詢已取消或逾時".into());
         }
         let mut part_len = 0;
-        let out = out.and_then(|mut part| {
+        let out = out.and_then(|(mut part, complete)| {
             part_len = part.len() as i64;
             if part.is_empty() {
                 return Ok(());
@@ -1090,6 +1108,10 @@ pub fn read_input(store: &Store, env: &DirectEnv, mut input: String, selected_po
             let mut single = ImportResult::default();
             match store.import_rows(&part, "silver-direct", &mut single) {
                 Ok(()) => {
+                    if complete {
+                        // 完整讀到最後一頁：記下「紀錄從第一抽開始」（條件不符時不記，也不清掉舊記號）
+                        let _ = store.mark_silver_start(&a.uid, pool, &part[0].record_id, part[0].time_ms, (env.now)().timestamp_millis());
+                    }
                     pr.added = *single.added.get(GAME_SILVER).unwrap_or(&0);
                     pr.duplicates = part_len - pr.added;
                     *res.added.entry(GAME_SILVER.into()).or_default() += pr.added;
@@ -1283,6 +1305,93 @@ mod tests {
         let recs = s.pulls(acc.id, "").unwrap();
         assert_eq!(recs.len(), 3);
         assert_eq!(recs[2].item_name, "新角");
+    }
+
+    /// 假的官方紀錄伺服器：pages[i] = (第 i+1 頁的紀錄, total_page, 下一頁游標)。
+    fn page_server(pages: Vec<(serde_json::Value, &'static str, &'static str)>) -> testserver::Server {
+        testserver::start(move |r| {
+            let n: usize = r.path.split("page=").nth(1).and_then(|x| x.split('&').next()).and_then(|x| x.parse().ok()).unwrap_or(1);
+            let (rows, total, next) = pages.get(n - 1).cloned().unwrap_or((serde_json::json!([]), "", ""));
+            (200, vec![], serde_json::json!({"code": 0, "data": {"page": n, "total_page": total, "log_data": rows, "next_cursor": next}}).to_string())
+        })
+    }
+    fn lim(name: &str, level: i32, date: &str) -> serde_json::Value {
+        serde_json::json!({"item_name": name, "pool_type_name": "限時劇目", "level": level, "date": date})
+    }
+    trait WithSeq {
+        fn with_seq(self, n: i64) -> serde_json::Value;
+    }
+    impl WithSeq for serde_json::Value {
+        fn with_seq(mut self, n: i64) -> serde_json::Value {
+            self["seq_id"] = n.into();
+            self
+        }
+    }
+
+    #[test]
+    fn complete_read_marks_the_start_and_early_stop_does_not() {
+        let full = vec![
+            (serde_json::json!([lim("Cinderella", 4, "2026-12-20 10:00:02").with_seq(3), lim("x", 0, "2026-12-20 10:00:01").with_seq(2)]), "2", "c2"),
+            (serde_json::json!([lim("y", 0, "2026-12-20 10:00:00").with_seq(1)]), "2", ""),
+        ];
+        let first_ms = parse_date("2026-12-20 10:00:00").unwrap().0;
+        let run = |pages: Vec<(serde_json::Value, &'static str, &'static str)>, s: &Store| {
+            let srv = page_server(pages);
+            let sl = RecSleep(Mutex::new(vec![]));
+            let env = DirectEnv { client: direct_client(), sleeper: &sl, base: Some(format!("{}/{{region}}", srv.base)), now: &fixed_now, deadline: Instant::now() + Duration::from_secs(60) };
+            read_input(s, &env, "123|976|2001:GRANT.lim".into(), "", &|_| {}).unwrap();
+        };
+        // 完整讀到最後一頁：記下
+        let (_d, s) = temp_store();
+        run(full.clone(), &s);
+        let acc = s.accounts().unwrap().remove(0);
+        assert_eq!(s.silver_starts(acc.id).unwrap().get("limited"), Some(&("1".to_string(), first_ms)));
+        // 之後的讀取（官方有原生序號，只多了新紀錄）提早停止（第 2 頁與前頁相同）：記號不被清掉
+        let mut again = full.clone();
+        again[0].0 = serde_json::json!([lim("z", 0, "2026-12-21 10:00:00").with_seq(4), lim("Cinderella", 4, "2026-12-20 10:00:02").with_seq(3)]);
+        again[1].0 = again[0].0.clone();
+        run(again, &s);
+        assert!(s.silver_starts(acc.id).unwrap().contains_key("limited"));
+        // 刪帳號一起清掉
+        s.delete_account(acc.id).unwrap();
+        assert!(s.silver_starts(acc.id).unwrap().is_empty());
+
+        // 總頁數 3、第 2 頁就是空的：提早停止，不記
+        let (_d2, s2) = temp_store();
+        let mut short = full.clone();
+        short[0].1 = "3";
+        short[1] = (serde_json::json!([]), "3", "");
+        run(short, &s2);
+        let acc2 = s2.accounts().unwrap().remove(0);
+        assert_eq!(s2.pulls(acc2.id, "").unwrap().len(), 2);
+        assert!(s2.silver_starts(acc2.id).unwrap().is_empty());
+
+        // 最早一筆已超過安全天數：不記
+        let (_d3, s3) = temp_store();
+        let mut old = full.clone();
+        old[1].0 = serde_json::json!([lim("y", 0, "2026-07-01 10:00:00").with_seq(1)]);
+        run(old, &s3);
+        let acc3 = s3.accounts().unwrap().remove(0);
+        assert!(s3.silver_starts(acc3.id).unwrap().is_empty());
+    }
+
+    #[test]
+    fn strict_pages_import_marks_the_start_but_csv_does_not() {
+        let (_d, s) = temp_store();
+        let pages = serde_json::json!([
+            {"number": 1, "code": 0, "data": {"page": 1, "total_page": 1, "log_data": [lim("Rex", 3, "2026-12-22 00:00:01"), lim("x", 0, "2026-12-22 00:00:00")]}}
+        ]);
+        let now = fixed_now().timestamp_millis();
+        import_manual_at(&s, "p1", "limited", "", Some(&pages), now).unwrap();
+        let acc = s.accounts().unwrap().remove(0);
+        let before = s.silver_starts(acc.id).unwrap();
+        assert_eq!(before.get("limited"), Some(&("1".to_string(), parse_date("2026-12-22 00:00:00").unwrap().0)));
+        // 同一個卡池已有 CSV 紀錄：來源不全是官方，逐頁匯入也不記
+        let (_d2, s2) = temp_store();
+        import_manual_at(&s2, "p1", "limited", "10,3,y", None, now).unwrap();
+        import_manual_at(&s2, "p1", "limited", "", Some(&pages), now).unwrap();
+        let acc2 = s2.accounts().unwrap().remove(0);
+        assert!(s2.silver_starts(acc2.id).unwrap().is_empty());
     }
 
     #[test]
